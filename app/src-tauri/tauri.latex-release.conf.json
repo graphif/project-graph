@@ -1,6 +1,6 @@
 {
   "productName": "Project Graph LaTeX",
-  "version": "4.2.6-latex.3",
+  "version": "4.3.8-latex.1",
   "identifier": "liren.project-graph-latex",
   "build": {
     "beforeBuildCommand": "pnpm --filter @graphif/project-graph build"

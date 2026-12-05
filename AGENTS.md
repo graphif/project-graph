@@ -109,7 +109,7 @@ Rust 主要负责本地文件等系统能力；绝大部分业务逻辑在前端
 
 ### LaTeX 发行版
 
-- 每次完成此分支的修改后，更新 LaTeX 发行版本号，用 `app/src-tauri/tauri.latex-release.conf.json` 构建 Windows x64 发行版。
+- 每次完成此分支的修改后，更新 LaTeX 发行版本号，用 `app/src-tauri/tauri.latex-release.conf.json` 构建 Windows x64 发行版。版本号前缀按实际继承的 Graphif 官方发行标签确定，通过 GitHub 标签和 Git 祖先关系核对源码基线，并在发行说明中注明该标签。
 - 更新本地个人便携文件夹，复用同一个目录，保留已有 `profile` 设置及配置。便携版直接交付文件夹，无需创建 ZIP。
 - 推送发行分支的已验证提交，使用该提交创建 GitHub Release。只上传从默认配置启动的公开安装包，保留个人便携版和个人配置在本地。校验上传安装包的 SHA-256 后再发布为正式最新版。
 
