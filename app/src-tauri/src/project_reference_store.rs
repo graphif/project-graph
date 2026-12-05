@@ -83,6 +83,12 @@ impl ProjectReferenceStore {
                 legacy_path: None,
             });
         }
+        if let Some(profile) = crate::portable_profile_path() {
+            return Ok(Self {
+                path: profile.join(STORE_FILE_NAME),
+                legacy_path: None,
+            });
+        }
         let data_directory = dirs::data_dir().ok_or(ProjectReferenceStoreError::PathUnavailable)?;
         let path = data_directory.join(APP_IDENTIFIER).join(STORE_FILE_NAME);
         #[cfg(target_os = "macos")]

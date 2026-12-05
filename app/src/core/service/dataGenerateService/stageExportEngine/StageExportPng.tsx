@@ -35,10 +35,12 @@ export class StageExportPng {
     let i = 0;
     let lastFrame = this.project.renderer.frameIndex;
     while (i < leftTopLocList.length) {
+      signal.throwIfAborted();
       const { x, y } = leftTopLocList[i];
       // 先移动再暂停等待
       await sleep(sleepTime);
       this.project.camera.location = new Vector(x + viewRect.size.x / 2, y + viewRect.size.y / 2);
+      this.project.renderer.requestRedraw();
       await sleep(sleepTime);
       if (this.project.renderer.frameIndex - lastFrame < 2) {
         continue;
@@ -59,7 +61,6 @@ export class StageExportPng {
       // 计算进度
       const progress = (i + 1) / leftTopLocList.length;
       emitter.emit("progress", progress);
-      signal.throwIfAborted();
     }
     const blob = await new Promise<Blob>((resolve) => {
       resultCanvas.toBlob((blob) => {

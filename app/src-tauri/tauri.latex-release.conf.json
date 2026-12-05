@@ -1,0 +1,37 @@
+{
+  "productName": "Project Graph LaTeX",
+  "version": "4.2.6-latex.1",
+  "identifier": "liren.project-graph-latex",
+  "build": {
+    "beforeBuildCommand": "pnpm --filter @graphif/project-graph build"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Project Graph LaTeX",
+        "url": "/index.html",
+        "width": 1200,
+        "height": 800,
+        "decorations": false,
+        "transparent": true,
+        "noRedirectionBitmap": true,
+        "visible": false
+      }
+    ]
+  },
+  "bundle": {
+    "targets": ["nsis"],
+    "createUpdaterArtifacts": false,
+    "fileAssociations": [],
+    "windows": {
+      "nsis": {
+        "installerHooks": null
+      }
+    }
+  },
+  "plugins": {
+    "deep-link": { "desktop": { "schemes": ["prg-latex"] } },
+    "updater": { "endpoints": [] }
+  }
+}

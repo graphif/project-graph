@@ -222,6 +222,10 @@ export namespace MediaPlaybackManager {
     return activeNode !== null;
   }
 
+  export function isPlayingIn(project: Project): boolean {
+    return activeProject === project && mediaEl !== null && !mediaEl.paused;
+  }
+
   export function isPaused(node: MediaNode): boolean {
     if (!isActive(node) || !mediaEl) return true;
     return mediaEl.paused;

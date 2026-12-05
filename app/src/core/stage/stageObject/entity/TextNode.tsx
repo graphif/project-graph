@@ -316,6 +316,15 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
     this.adjustHeightByText();
   }
 
+  public setRenderedLatexSize(content: Vector) {
+    const padding = this.getPadding() * 2;
+    const width = this.sizeAdjust === "manual" ? this.rectangle.width : content.x + padding;
+    const height = content.y + padding;
+    if (this.rectangle.width === width && this.rectangle.height === height) return;
+    this.collisionBox.shapes[0] = new Rectangle(this.rectangle.location.clone(), new Vector(width, height));
+    this.updateFatherSectionByMove();
+  }
+
   // private adjustSizeByTextWidthLimitWidth(width: number) {
   //   const currentSize = this.project.textRenderer.measureMultiLineTextSize(this.text, Renderer.FONT_SIZE, width, 1.5);
   //   this.collisionBox.shapes[0] = new Rectangle(

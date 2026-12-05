@@ -869,6 +869,9 @@ settings:
     description: |
       Perhatikan agar tidak sama dengan tombol keluar mode edit node teks, ini akan menyebabkan konflik
       sehingga tidak dapat memisah baris
+  latexMode:
+    title: Mode LaTeX
+    description: Gunakan editor LaTeX untuk simpul teks dengan rumus sebaris dan penurunan multibaris. Pembukaan global tersedia di editor.
   textNodeStartEditMode:
     title: Masuk Mode Edit Node Teks
     options:
@@ -2505,6 +2508,17 @@ sounds:
   soundEnabled: Sakelar Suara
 
 common:
+  latexEditor:
+    formulaTitle: Edit rumus LaTeX
+    textTitle: Edit teks LaTeX
+    source: Sumber
+    preview: Pratinjau
+    preamble: Pembukaan global
+    help: Gunakan $…$ untuk rumus sebaris dan $$…$$ untuk rumus terpisah. Masukkan teks, baris baru, dan lingkungan LaTeX secara langsung.
+    preambleHelp: Pembukaan berlaku untuk simpul LaTeX pada semua graf. Tambahkan paket dan definisi perintah. Paket yang belum tersimpan memerlukan koneksi.
+    compiling: Merender…
+    save: Simpan
+    cancel: Batal
   editModeHint:
     startEditTitle: Masuk Mode Edit
     doubleClick: Klik ganda

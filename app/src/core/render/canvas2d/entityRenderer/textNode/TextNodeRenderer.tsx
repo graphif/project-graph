@@ -9,24 +9,52 @@ import {
 } from "@/core/service/dataGenerateService/autoComputeEngine/logicNodeNameEnum";
 import { Settings } from "@/core/service/Settings";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
-import { getTextSize } from "@/utils/font";
+import { getTextSize, resolveFontFamily } from "@/utils/font";
 import { formatKeyBindSequenceToString } from "@/utils/keyDisplay";
+import { hasLatexContent, renderLatexImage } from "@/utils/latexRendering";
 import { Color, colorInvert, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import i18next from "i18next";
 
+type TextLatexRequest = {
+  controller: AbortController;
+  preamble: string;
+  fontFamilySetting: string;
+  fontSize: number;
+  fontWeight: string;
+  color: string;
+  width?: number;
+};
+
 @service("textNodeRenderer")
 export class TextNodeRenderer {
-  // 初始化时监听设置变化
-  constructor(private readonly project: Project) {}
+  private readonly latexImages = new WeakMap<
+    TextNode,
+    { source: string; hasLatex: boolean; image?: HTMLImageElement; request?: TextLatexRequest }
+  >();
+  private readonly unwatchLatexSettings: (() => void)[];
+
+  constructor(private readonly project: Project) {
+    const wakeRenderer = () => this.project.renderer.requestRedraw();
+    this.unwatchLatexSettings = [
+      Settings.watch("latexMode", wakeRenderer),
+      Settings.watch("latexPreamble", wakeRenderer),
+    ];
+  }
+
+  dispose() {
+    for (const unwatch of this.unwatchLatexSettings) unwatch();
+  }
 
   renderTextNode(node: TextNode) {
     // 检查是否是逻辑节点
     const isLogicNode = this.project.autoComputeUtils.isNameIsLogicNode(node.text);
+    const renderedFontSize = node.getFontSize() * this.project.camera.currentScale;
+    const shouldRenderText = renderedFontSize > Settings.ignoreTextNodeTextRenderLessThanFontSize;
+    const latex = this.getLatexImage(node, isLogicNode, shouldRenderText);
 
     // 节点身体矩形
     let fillColor = node.color;
-    let renderedFontSize = node.getFontSize() * this.project.camera.currentScale;
     if (renderedFontSize < Settings.ignoreTextNodeTextRenderLessThanFontSize && fillColor.a === 0) {
       const color = this.project.stageStyleManager.currentStyle.StageObjectBorder.clone();
       color.a = 0.2;
@@ -73,9 +101,8 @@ export class TextNodeRenderer {
     }
 
     // 视野缩放过小就不渲染内部文字
-    renderedFontSize = node.getFontSize() * this.project.camera.currentScale;
-    if (renderedFontSize > Settings.ignoreTextNodeTextRenderLessThanFontSize) {
-      this.renderTextNodeTextLayer(node);
+    if (shouldRenderText) {
+      this.renderTextNodeTextLayer(node, latex);
     }
 
     if (node.isEditing) {
@@ -160,6 +187,89 @@ export class TextNodeRenderer {
       //     );
       //   }
       // }
+    }
+  }
+
+  private getLatexImage(node: TextNode, isLogicNode: boolean, shouldRenderText: boolean) {
+    let entry = this.latexImages.get(node);
+    if (!Settings.latexMode || isLogicNode) {
+      entry?.request?.controller.abort();
+      if (entry?.image) {
+        if (node.sizeAdjust === "manual") node.forceAdjustHeightByText();
+        else node.forceAdjustSizeByText();
+      }
+      this.latexImages.delete(node);
+      return;
+    }
+    if (!shouldRenderText || Settings.protectingPrivacy || node.isEditing) return;
+    if (entry?.source !== node.text) {
+      entry?.request?.controller.abort();
+      entry = { source: node.text, hasLatex: hasLatexContent(node.text || "") };
+      this.latexImages.set(node, entry);
+    }
+    if (!entry?.hasLatex) return;
+
+    const fontSize = node.getFontSize();
+    const fontFamilySetting = node.fontFamily || Settings.defaultFontFamily;
+    const fontWeight = node.fontWeight;
+    const color = (
+      node.color.a === 1 ? colorInvert(node.color) : colorInvert(this.project.stageStyleManager.currentStyle.Background)
+    ).toString();
+    const width = node.sizeAdjust === "manual" ? Math.max(1, node.rectangle.width - node.getPadding() * 2) : undefined;
+    const preamble = Settings.latexPreamble;
+    const previous = entry.request;
+    if (
+      !previous ||
+      previous.preamble !== preamble ||
+      previous.fontFamilySetting !== fontFamilySetting ||
+      previous.fontSize !== fontSize ||
+      previous.fontWeight !== fontWeight ||
+      previous.color !== color ||
+      previous.width !== width
+    ) {
+      previous?.controller.abort();
+      const request = {
+        controller: new AbortController(),
+        preamble,
+        fontFamilySetting,
+        fontSize,
+        fontWeight,
+        color,
+        width,
+      };
+      entry.request = request;
+      const requestedEntry = entry;
+      void renderLatexImage(
+        {
+          source: node.text,
+          kind: "text",
+          preamble,
+          fontFamily: resolveFontFamily(node.fontFamily, node.fontWeight),
+          fontSize,
+          fontWeight,
+          color,
+          width,
+        },
+        request.controller.signal,
+      ).then(
+        (image) => {
+          if (this.latexImages.get(node) !== requestedEntry || requestedEntry.request !== request) return;
+          requestedEntry.image = image;
+          this.project.renderer.requestRedraw();
+        },
+        () => {
+          if (this.latexImages.get(node) !== requestedEntry || requestedEntry.request !== request) return;
+          requestedEntry.image = undefined;
+          if (node.sizeAdjust === "manual") node.forceAdjustHeightByText();
+          else node.forceAdjustSizeByText();
+          this.project.renderer.requestRedraw();
+        },
+      );
+    }
+    if (entry.image) {
+      const scale = Math.min(1, (width ?? entry.image.width) / entry.image.width);
+      node.setRenderedLatexSize(new Vector(entry.image.width * scale, entry.image.height * scale));
+      return { image: entry.image, scale };
     }
   }
 
@@ -526,7 +636,7 @@ export class TextNodeRenderer {
    * 画节点文字层信息
    * @param node
    */
-  private renderTextNodeTextLayer(node: TextNode) {
+  private renderTextNodeTextLayer(node: TextNode, latex?: { image: HTMLImageElement; scale: number }) {
     // 编辑状态
     if (node.isEditing) {
       // 编辑状态下，在节点顶部显示"正在编辑模式"，底部显示换行和退出提示
@@ -585,6 +695,15 @@ export class TextNodeRenderer {
           hintColor,
         );
       }
+      return;
+    }
+
+    if (latex) {
+      this.project.imageRenderer.renderImageElement(
+        latex.image,
+        this.project.renderer.transformWorld2View(node.rectangle.location.add(Vector.same(node.getPadding()))),
+        latex.scale,
+      );
       return;
     }
 

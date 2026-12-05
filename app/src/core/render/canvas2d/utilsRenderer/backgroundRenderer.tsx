@@ -18,15 +18,18 @@ export class BackgroundRenderer {
     const axisColor = this.project.stageStyleManager.currentStyle.GridHeavy;
     const dots = new Path2D();
     const axisDots = new Path2D();
+    const { location, currentScale, shakeLocation } = this.project.camera;
+    const { w, h } = this.project.renderer;
 
     for (const y of this.getLocationYIterator(viewRect, currentGap)) {
+      const viewY = (y - location.y) * currentScale + h / 2 + shakeLocation.y;
       for (const x of this.getLocationXIterator(viewRect, currentGap)) {
-        const location = this.project.renderer.transformWorld2View(new Vector(x, y));
+        const viewX = (x - location.x) * currentScale + w / 2 + shakeLocation.x;
         const onAxis = x === 0 || y === 0;
         const radius = onAxis ? 1.5 : 1;
         const path = onAxis ? axisDots : dots;
-        path.moveTo(location.x + radius, location.y);
-        path.arc(location.x, location.y, radius, 0, 2 * Math.PI);
+        path.moveTo(viewX + radius, viewY);
+        path.arc(viewX, viewY, radius, 0, 2 * Math.PI);
       }
     }
 
