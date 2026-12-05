@@ -2517,6 +2517,12 @@ common:
     help: Gunakan $…$ untuk rumus sebaris dan $$…$$ untuk rumus terpisah. Masukkan teks, baris baru, dan lingkungan LaTeX secara langsung.
     preambleHelp: Pembukaan berlaku untuk simpul LaTeX pada semua graf. Tambahkan paket dan definisi perintah. Paket yang belum tersimpan memerlukan koneksi.
     compiling: Merender…
+    renderFailed: Perenderan LaTeX gagal
+    retry: Coba lagi
+    exportWaiting: Menunggu perenderan rumus…
+    exportTimeout: Waktu perenderan rumus habis. Ekspor dihentikan.
+    finishEditing: Selesaikan pengeditan teks sebelum mengekspor.
+    exportChanged: Rumus berubah selama ekspor. Coba ekspor lagi.
     save: Simpan
     cancel: Batal
   editModeHint:

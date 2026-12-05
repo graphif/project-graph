@@ -1,4 +1,4 @@
-import { loadLatexSvgImage } from "@/utils/latexRendering";
+import { loadLatexSvgImage, waitForLatex } from "@/utils/latexRendering";
 
 const engineRoot = new URL(`${import.meta.env.BASE_URL}latex-engine/`, document.baseURI);
 const packageServer = "https://texlive.texlyre.org/";
@@ -28,9 +28,11 @@ let compilationQueue: Promise<unknown> = Promise.resolve();
 function waitForEngine(
   worker: Worker,
   accept: (response: EngineResponse) => boolean,
+  signal?: AbortSignal,
   run?: () => void,
 ): Promise<EngineResponse> {
   return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
     const timeout = window.setTimeout(() => {
       cleanup();
       reject(new Error("XeLaTeX 编译超时，请检查网络和宏包名称后重试。"));
@@ -39,6 +41,7 @@ function waitForEngine(
       window.clearTimeout(timeout);
       worker.removeEventListener("message", onMessage);
       worker.removeEventListener("error", onError);
+      signal?.removeEventListener("abort", abort);
     };
     const onMessage = (event: MessageEvent<EngineResponse>) => {
       if (!accept(event.data)) return;
@@ -49,9 +52,19 @@ function waitForEngine(
       cleanup();
       reject(new Error(event.message || "无法加载内置 XeLaTeX 引擎。"));
     };
+    const abort = () => {
+      cleanup();
+      reject(signal?.reason);
+    };
     worker.addEventListener("message", onMessage);
     worker.addEventListener("error", onError);
-    run?.();
+    signal?.addEventListener("abort", abort, { once: true });
+    try {
+      run?.();
+    } catch (error) {
+      cleanup();
+      reject(error);
+    }
   });
 }
 
@@ -59,13 +72,13 @@ function post(worker: Worker, command: EngineCommand) {
   worker.postMessage(command);
 }
 
-function getEngine(file: string) {
+function getEngine(file: string, signal?: AbortSignal) {
   let engine = engines.get(file);
   if (!engine) {
     const workerUrl = new URL("worker.js", engineRoot);
     workerUrl.searchParams.set("engine", file);
     const worker = new Worker(workerUrl);
-    engine = waitForEngine(worker, (response) => response.cmd === undefined)
+    engine = waitForEngine(worker, (response) => response.cmd === undefined, signal)
       .then((response) => {
         if (response.result !== "ok") throw new Error("无法启动内置 XeLaTeX 引擎。");
         post(worker, { cmd: "settexliveurl", url: packageServer });
@@ -111,8 +124,10 @@ async function runEngine(
   inputName: string,
   src: string | ArrayBuffer,
   compile: "compilelatex" | "compilepdf",
+  signal?: AbortSignal,
 ): Promise<ArrayBuffer> {
-  const worker = await getEngine(engine);
+  signal?.throwIfAborted();
+  const worker = await getEngine(engine, signal);
   const deadline = Date.now() + 90_000;
   const unavailable = new Set<string>();
   const onMessage = ({ data }: MessageEvent<EngineResponse>) => {
@@ -124,10 +139,12 @@ async function runEngine(
   let response: EngineResponse;
   try {
     const request = async () => {
+      signal?.throwIfAborted();
       post(worker, { cmd: "flushcache" });
       const written = await waitForEngine(
         worker,
         (result) => result.cmd === "writefile",
+        signal,
         () =>
           post(worker, { cmd: "writefile", url: inputName, src: typeof src === "string" ? src : new Uint8Array(src) }),
       );
@@ -135,6 +152,7 @@ async function runEngine(
       return waitForEngine(
         worker,
         (result) => result.cmd === "compile",
+        signal,
         () => {
           post(worker, { cmd: "setmainfile", url: inputName });
           post(worker, { cmd: compile });
@@ -150,10 +168,12 @@ async function runEngine(
       const results = await Promise.allSettled(
         failedFiles.map(async (url) => {
           retried.add(url);
-          const file = await downloadPackage(url);
+          const file = await waitForLatex(downloadPackage(url), signal);
+          signal?.throwIfAborted();
           post(worker, { cmd: "cachepackage", url, ...file });
         }),
       );
+      signal?.throwIfAborted();
       if (results.every((result) => result.status === "rejected")) break;
       response = await request();
     }
@@ -173,22 +193,23 @@ async function runEngine(
   return response.pdf;
 }
 
-function compileDocument(source: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+export async function compileDocument(source: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+  signal?.throwIfAborted();
   const cached = compilations.get(source);
   if (cached) return Promise.resolve(cached);
   const compilation = compilationQueue.then(async () => {
     signal?.throwIfAborted();
     const completed = compilations.get(source);
     if (completed) return completed;
-    const xdv = await runEngine("swiftlatexxetex.js", "node.tex", source, "compilelatex");
+    const xdv = await runEngine("swiftlatexxetex.js", "node.tex", source, "compilelatex", signal);
     signal?.throwIfAborted();
-    const pdf = await runEngine("swiftlatexdvipdfm.js", "node.xdv", xdv, "compilepdf");
+    const pdf = await runEngine("swiftlatexdvipdfm.js", "node.xdv", xdv, "compilepdf", signal);
     compilations.set(source, pdf);
     if (compilations.size > 32) compilations.delete(compilations.keys().next().value!);
     return pdf;
   });
   compilationQueue = compilation.catch(() => undefined);
-  return compilation;
+  return waitForLatex(compilation, signal);
 }
 
 async function convertPdfToSvg(pdfBytes: ArrayBuffer): Promise<VectorPage[]> {

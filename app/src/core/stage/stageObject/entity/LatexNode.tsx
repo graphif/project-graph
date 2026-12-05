@@ -8,7 +8,8 @@ import { id, passExtraAtArg1, passObject, serializable } from "@graphif/serializ
 import { Rectangle } from "@graphif/shapes";
 import { toast } from "sonner";
 import { resolveFontFamily } from "@/utils/font";
-import { renderLatexSvgImage } from "@/utils/latexRendering";
+import { renderLatexSvgImage, waitForLatex } from "@/utils/latexRendering";
+import i18next from "i18next";
 
 /**
  * LaTeX 公式节点
@@ -58,7 +59,9 @@ export class LatexNode extends ConnectableEntity {
     fontSetting: string;
     color: string;
     controller: AbortController;
+    pending?: Promise<void>;
   };
+  private renderError?: unknown;
 
   /** 节点是否被选中 */
   _isSelected: boolean = false;
@@ -173,13 +176,40 @@ export class LatexNode extends ConnectableEntity {
       this.renderRequest.fontSetting === fontSetting &&
       this.renderRequest.color === color
     )
-      return;
+      return this.renderRequest.pending;
 
     this.renderRequest?.controller.abort();
-    const request = { source, preamble, fontSetting, color, controller: new AbortController() };
+    const request: NonNullable<LatexNode["renderRequest"]> = {
+      source,
+      preamble,
+      fontSetting,
+      color,
+      controller: new AbortController(),
+    };
     this.renderRequest = request;
+    this.renderError = undefined;
     this.state = source.trim() ? "loading" : "error";
-    if (source.trim()) return this.renderImage(request);
+    if (source.trim()) {
+      request.pending = this.renderImage(request);
+      return request.pending;
+    }
+  }
+
+  public async prepareLatexImage(signal: AbortSignal) {
+    signal.throwIfAborted();
+    const color = this.color.a === 0 ? this.project.stageStyleManager.currentStyle.StageObjectBorder : this.color;
+    if (this.state === "error") this.renderRequest = undefined;
+    const pending = this.ensureRendered(color.toString());
+    const request = this.renderRequest;
+    if (pending) await waitForLatex(pending, signal);
+    signal.throwIfAborted();
+    if (request !== this.renderRequest || request?.source !== this.latexSource) {
+      throw new Error(i18next.t("latexEditor.exportChanged", { ns: "common" }));
+    }
+    if (this.state !== "success") {
+      throw this.renderError ?? new Error(i18next.t("latexEditor.renderFailed", { ns: "common" }));
+    }
+    return { image: this.image, scale: this.getScale() };
   }
 
   private async renderImage(request: NonNullable<LatexNode["renderRequest"]>) {
@@ -204,6 +234,7 @@ export class LatexNode extends ConnectableEntity {
       this.state = "success";
     } catch (error) {
       if (this.renderRequest !== request) return;
+      this.renderError = error;
       this.state = "error";
       toast.error(`LaTeX 渲染失败：${String(error)}`);
     } finally {

@@ -124,6 +124,21 @@ ${body}
 
 type BrowserRenderer = (source: string, display: boolean) => string;
 
+export async function waitForLatex<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work;
+  let cancel: (() => void) | undefined;
+  const aborted = new Promise<never>((_, reject) => {
+    cancel = () => reject(signal.reason);
+    if (signal.aborted) cancel();
+    else signal.addEventListener("abort", cancel, { once: true });
+  });
+  try {
+    return await Promise.race([work, aborted]);
+  } finally {
+    if (cancel) signal.removeEventListener("abort", cancel);
+  }
+}
+
 let snapshotQueue: Promise<unknown> = Promise.resolve();
 const snapshotCache = new Map<string, HTMLImageElement>();
 const maxCachedSnapshots = 32;

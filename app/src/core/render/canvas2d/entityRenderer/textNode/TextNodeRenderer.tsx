@@ -11,10 +11,11 @@ import { Settings } from "@/core/service/Settings";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { getTextSize, resolveFontFamily } from "@/utils/font";
 import { formatKeyBindSequenceToString } from "@/utils/keyDisplay";
-import { hasLatexContent, renderLatexSvgImage } from "@/utils/latexRendering";
+import { hasLatexContent, renderLatexSvgImage, waitForLatex } from "@/utils/latexRendering";
 import { Color, colorInvert, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import i18next from "i18next";
+import { toast } from "sonner";
 
 type TextLatexRequest = {
   controller: AbortController;
@@ -24,13 +25,14 @@ type TextLatexRequest = {
   fontWeight: string;
   color: string;
   width?: number;
+  pending: Promise<HTMLImageElement>;
 };
 
 @service("textNodeRenderer")
 export class TextNodeRenderer {
   private readonly latexImages = new WeakMap<
     TextNode,
-    { source: string; hasLatex: boolean; image?: HTMLImageElement; request?: TextLatexRequest }
+    { source: string; hasLatex: boolean; image?: HTMLImageElement; request?: TextLatexRequest; failed?: boolean }
   >();
   private readonly unwatchLatexSettings: (() => void)[];
 
@@ -50,8 +52,21 @@ export class TextNodeRenderer {
     // 检查是否是逻辑节点
     const isLogicNode = this.project.autoComputeUtils.isNameIsLogicNode(node.text);
     const renderedFontSize = node.getFontSize() * this.project.camera.currentScale;
-    const shouldRenderText = renderedFontSize > Settings.ignoreTextNodeTextRenderLessThanFontSize;
-    const latex = this.getLatexImage(node, isLogicNode, shouldRenderText);
+    const exportImages = this.project.renderer.latexForExport;
+    const exported = exportImages?.get(node);
+    const shouldRenderText = !!exported || renderedFontSize > Settings.ignoreTextNodeTextRenderLessThanFontSize;
+    if (
+      exportImages &&
+      !exported &&
+      shouldRenderText &&
+      Settings.latexMode &&
+      !Settings.protectingPrivacy &&
+      !isLogicNode &&
+      hasLatexContent(node.text || "")
+    ) {
+      throw new Error(i18next.t("latexEditor.exportChanged", { ns: "common" }));
+    }
+    const latex = exportImages ? exported : this.getLatexImage(node, isLogicNode, shouldRenderText);
 
     // 节点身体矩形
     let fillColor = node.color;
@@ -195,7 +210,37 @@ export class TextNodeRenderer {
     return Settings.latexMode && entry?.source === node.text && !!entry.image;
   }
 
-  private getLatexImage(node: TextNode, isLogicNode: boolean, shouldRenderText: boolean) {
+  public retryLatex(node: TextNode) {
+    const entry = this.latexImages.get(node);
+    if (entry?.failed) {
+      entry.request = undefined;
+      entry.failed = false;
+      this.project.renderer.requestRedraw();
+    }
+  }
+
+  public async prepareLatexImage(node: TextNode, signal: AbortSignal) {
+    if (!Settings.latexMode || Settings.protectingPrivacy || !hasLatexContent(node.text || "")) return;
+    signal.throwIfAborted();
+    if (node.isEditing) throw new Error(i18next.t("latexEditor.finishEditing", { ns: "common" }));
+    const isLogicNode = this.project.autoComputeUtils.isNameIsLogicNode(node.text);
+    if (isLogicNode) return;
+    this.retryLatex(node);
+    this.getLatexImage(node, false, true, true);
+    const entry = this.latexImages.get(node);
+    const request = entry?.request;
+    if (!entry || !request) return;
+    const image = await waitForLatex(request.pending, signal);
+    signal.throwIfAborted();
+    if (entry.request !== request || entry.source !== node.text || request.controller.signal.aborted) {
+      throw new Error(i18next.t("latexEditor.exportChanged", { ns: "common" }));
+    }
+    const scale = Math.min(1, (request.width ?? image.width) / image.width);
+    node.setRenderedLatexSize(image.width * scale, image.height * scale);
+    return { image, scale };
+  }
+
+  private getLatexImage(node: TextNode, isLogicNode: boolean, shouldRenderText: boolean, exporting = false) {
     let entry = this.latexImages.get(node);
     if (!Settings.latexMode || isLogicNode) {
       entry?.request?.controller.abort();
@@ -230,21 +275,11 @@ export class TextNodeRenderer {
       previous.fontSize !== fontSize ||
       previous.fontWeight !== fontWeight ||
       previous.color !== color ||
-      (previous.width !== width && !this.project.controller.entityResize.isResizing(node))
+      (previous.width !== width && (exporting || !this.project.controller.entityResize.isResizing(node)))
     ) {
       previous?.controller.abort();
-      const request = {
-        controller: new AbortController(),
-        preamble,
-        fontFamilySetting,
-        fontSize,
-        fontWeight,
-        color,
-        width,
-      };
-      entry.request = request;
-      const requestedEntry = entry;
-      void renderLatexSvgImage(
+      const controller = new AbortController();
+      const pending = renderLatexSvgImage(
         {
           source: node.text,
           kind: "text",
@@ -255,19 +290,44 @@ export class TextNodeRenderer {
           color,
           width,
         },
-        request.controller.signal,
-      ).then(
+        controller.signal,
+      );
+      const request = {
+        controller,
+        pending,
+        preamble,
+        fontFamilySetting,
+        fontSize,
+        fontWeight,
+        color,
+        width,
+      };
+      entry.failed = false;
+      entry.request = request;
+      const requestedEntry = entry;
+      void pending.then(
         (image) => {
           if (this.latexImages.get(node) !== requestedEntry || requestedEntry.request !== request) return;
           requestedEntry.image = image;
           this.project.renderer.requestRedraw();
         },
-        () => {
+        (error: unknown) => {
           if (this.latexImages.get(node) !== requestedEntry || requestedEntry.request !== request) return;
+          if (controller.signal.aborted) return;
           requestedEntry.image = undefined;
+          requestedEntry.failed = true;
           if (node.sizeAdjust === "manual") node.forceAdjustHeightByText();
           else node.forceAdjustSizeByText();
           this.project.renderer.requestRedraw();
+          if (!exporting) {
+            toast.error(i18next.t("latexEditor.renderFailed", { ns: "common" }), {
+              description: error instanceof Error ? error.message : String(error),
+              action: {
+                label: i18next.t("latexEditor.retry", { ns: "common" }),
+                onClick: () => this.retryLatex(node),
+              },
+            });
+          }
         },
       );
     }

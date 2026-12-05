@@ -245,6 +245,7 @@ LatexEditWindowContent.open = (project: Project, node: LatexNode | TextNode, sel
         fontWeight={isText ? node.fontWeight : undefined}
         selectAll={selectAll}
         onConfirm={async (source) => {
+          if (isText) project.textNodeRenderer.retryLatex(node);
           if (source !== initialLatex) {
             if (isText) node.rename(source);
             else void node.updateLatex(source);

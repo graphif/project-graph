@@ -3,6 +3,7 @@ import { Settings } from "@/core/service/Settings";
 import { MouseLocation } from "@/core/service/controlService/MouseLocation";
 import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/KeyBindsUI";
 import { MediaPlaybackManager } from "@/core/service/mediaPlaybackService/MediaPlaybackManager";
+import type { PreparedLatex } from "@/core/service/dataGenerateService/stageExportEngine/prepareLatexExport";
 import { StageObject } from "@/core/stage/stageObject/abstract/StageObject";
 import { ArcEdge } from "@/core/stage/stageObject/association/ArcEdge";
 import { CubicCatmullRomSplineEdge } from "@/core/stage/stageObject/association/CubicCatmullRomSplineEdge";
@@ -64,6 +65,7 @@ export class Renderer {
   private paintedShakeX = 0;
   private paintedShakeY = 0;
   private paintedAnimation = false;
+  latexForExport?: PreparedLatex;
 
   /**
    * 解决Canvas模糊问题
@@ -90,6 +92,17 @@ export class Renderer {
   requestRedraw = () => {
     this.redrawRequested = true;
   };
+
+  renderExportFrame(latex: PreparedLatex) {
+    this.latexForExport = latex;
+    try {
+      this.requestRedraw();
+      this.tick();
+    } finally {
+      this.latexForExport = undefined;
+      this.requestRedraw();
+    }
+  }
 
   dispose() {
     this.project.off("stage-commit", this.requestRedraw);

@@ -2452,6 +2452,12 @@ common:
     help: 行內公式用 $…$，獨立公式用 $$…$$。可直接輸入中文、換行和公式環境。
     preambleHelp: 前置區套用到所有圖中的 LaTeX 節點，可加入套件和指令定義。首次使用未快取的套件時需要網路。
     compiling: 正在算圖…
+    renderFailed: LaTeX 算圖失敗
+    retry: 再試一次
+    exportWaiting: 正在等公式算圖…
+    exportTimeout: 等待公式算圖逾時，已停止匯出。
+    finishEditing: 請結束文字編輯再匯出。
+    exportChanged: 公式在匯出時有變更，請再試一次。
     save: 儲存
     cancel: 取消
   editModeHint:

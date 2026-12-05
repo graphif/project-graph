@@ -3,6 +3,7 @@ import { Renderer } from "@/core/render/canvas2d/renderer";
 import { LatexNode } from "@/core/stage/stageObject/entity/LatexNode";
 import { Color, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
+import i18next from "i18next";
 
 /**
  * 渲染 LaTeX 公式节点
@@ -24,6 +25,14 @@ export class LatexNodeRenderer {
   }
 
   render(node: LatexNode) {
+    const exportImages = this.project.renderer.latexForExport;
+    if (exportImages) {
+      const latex = exportImages.get(node);
+      if (!latex) throw new Error(i18next.t("latexEditor.exportChanged", { ns: "common" }));
+      const position = this.project.renderer.transformWorld2View(node.rectangle.location);
+      this.project.imageRenderer.renderImageElement(latex.image, position, latex.scale);
+      return;
+    }
     void node.ensureRendered(this.getTargetColorCss(node));
     const worldRect = node.collisionBox.getRectangle();
     const viewLocation = this.project.renderer.transformWorld2View(worldRect.location);

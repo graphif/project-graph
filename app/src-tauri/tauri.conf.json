@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Project Graph",
   "version": "4.2.6-alpha1",
-  "identifier": "liren.project-graph",
+  "identifier": "liren.project-graph-latex",
   "build": {
     "beforeDevCommand": "pnpm --filter @graphif/project-graph dev",
     "devUrl": "http://localhost:1420",
@@ -78,7 +78,7 @@
   "plugins": {
     "deep-link": {
       "desktop": {
-        "schemes": ["prg"]
+        "schemes": ["prg-latex"]
       }
     },
     "cli": {

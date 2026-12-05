@@ -2748,6 +2748,12 @@ common:
     help: 行内公式用 $…$，独立公式用 $$…$$。可直接输入中文、换行和公式环境。
     preambleHelp: 导言区应用于所有图中的 LaTeX 节点。可添加宏包和命令定义，首次使用未缓存的宏包时需要联网。
     compiling: 正在渲染…
+    renderFailed: LaTeX 渲染失败
+    retry: 重试
+    exportWaiting: 正在等待公式渲染…
+    exportTimeout: 等待公式渲染超时，导出已停止。
+    finishEditing: 请结束文本编辑后再导出。
+    exportChanged: 公式在导出期间发生更改，请重试。
     save: 保存
     cancel: 取消
   editModeHint:

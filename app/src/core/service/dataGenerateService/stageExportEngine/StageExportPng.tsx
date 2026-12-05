@@ -2,6 +2,7 @@ import { Project, service } from "@/core/Project";
 import { sleep } from "@/utils/sleep";
 import { Vector } from "@graphif/data-structures";
 import EventEmitter from "events";
+import { prepareLatexExport } from "./prepareLatexExport";
 
 interface EventMap {
   progress: [progress: number];
@@ -17,6 +18,7 @@ export class StageExportPng {
    * 将整个舞台导出为png图片
    */
   private async exportStage_(emitter: EventEmitter<EventMap>, signal: AbortSignal, sleepTime: number) {
+    const latex = await prepareLatexExport(this.project, this.project.stageManager.getEntities(), signal);
     // 创建一个新的画布
     const resultCanvas = this.generateCanvasNode();
     const resultCtx = resultCanvas.getContext("2d")!;
@@ -33,24 +35,19 @@ export class StageExportPng {
       }
     }
     let i = 0;
-    let lastFrame = this.project.renderer.frameIndex;
     while (i < leftTopLocList.length) {
       signal.throwIfAborted();
       const { x, y } = leftTopLocList[i];
       // 先移动再暂停等待
       await sleep(sleepTime);
+      signal.throwIfAborted();
       this.project.camera.location = new Vector(x + viewRect.size.x / 2, y + viewRect.size.y / 2);
-      this.project.renderer.requestRedraw();
-      await sleep(sleepTime);
-      if (this.project.renderer.frameIndex - lastFrame < 2) {
-        continue;
-      }
-      lastFrame = this.project.renderer.frameIndex;
+      this.project.renderer.renderExportFrame(latex);
       const imageData = this.project.canvas.ctx.getImageData(
         0,
         0,
-        viewRect.size.x * devicePixelRatio,
-        viewRect.size.y * devicePixelRatio,
+        this.project.canvas.element.width,
+        this.project.canvas.element.height,
       );
       resultCtx.putImageData(
         imageData,
