@@ -18,6 +18,7 @@ const enabledPackages = new Set([
   "cancel",
   "cases",
   "centernot",
+  "color",
   "empheq",
   "enclose",
   "gensymb",

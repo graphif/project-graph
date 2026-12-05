@@ -1,4 +1,4 @@
-**Project Graph LaTeX 改进版**支持在普通文本框中混排中英文与行内、多行公式，提供左右实时预览和全局导言区，无需安装 TeX Live。画布静止时减少重绘，并修复编辑时拖动选中文字会误建节点的问题。[下载 Windows x64 安装包](https://github.com/AlanHe0728/project-graph/releases/tag/v4.2.6-latex.1)
+**Project Graph LaTeX 改进版**支持在普通文本框中混排中英文与行内、多行公式，提供 SVG 矢量渲染、左右实时预览和全局导言区，无需安装 TeX Live。修复混排中文裁切和拖动选中文字误建节点的问题，并减少画布静止时的重绘。[下载 Windows x64 安装包](https://github.com/AlanHe0728/project-graph/releases/latest)
 
 <div align="center">
 

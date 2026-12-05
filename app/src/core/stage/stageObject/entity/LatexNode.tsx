@@ -8,7 +8,7 @@ import { id, passExtraAtArg1, passObject, serializable } from "@graphif/serializ
 import { Rectangle } from "@graphif/shapes";
 import { toast } from "sonner";
 import { resolveFontFamily } from "@/utils/font";
-import { renderLatexImage } from "@/utils/latexRendering";
+import { renderLatexSvgImage } from "@/utils/latexRendering";
 
 /**
  * LaTeX 公式节点
@@ -185,7 +185,7 @@ export class LatexNode extends ConnectableEntity {
   private async renderImage(request: NonNullable<LatexNode["renderRequest"]>) {
     try {
       const { source, preamble, color, controller } = request;
-      const image = await renderLatexImage(
+      const image = await renderLatexSvgImage(
         {
           source,
           preamble,

@@ -1,26 +1,9 @@
-import { snapshotLatexCanvas } from "@/utils/latexRendering";
-import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
-import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-
-GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+import { loadLatexSvgImage } from "@/utils/latexRendering";
 
 const engineRoot = new URL(`${import.meta.env.BASE_URL}latex-engine/`, document.baseURI);
 const packageServer = "https://texlive.texlyre.org/";
-const maximumRenderSize = 8192;
-const cMapUrls = import.meta.glob<string>("../../node_modules/pdfjs-dist/cmaps/*.bcmap", {
-  import: "default",
-  query: "?url",
-});
-
-class LatexCMapReader {
-  async fetch({ name }: { name: string }) {
-    const load = cMapUrls[`../../node_modules/pdfjs-dist/cmaps/${name}.bcmap`];
-    if (!load) throw new Error(`找不到 PDF 字符映射 ${name}。`);
-    const response = await fetch(await load());
-    if (!response.ok) throw new Error(`无法加载 PDF 字符映射 ${name}。`);
-    return { cMapData: new Uint8Array(await response.arrayBuffer()), isCompressed: true };
-  }
-}
+const svgNamespace = "http://www.w3.org/2000/svg";
+type VectorPage = { svg: string; width: number; height: number };
 
 type EngineResponse = {
   cmd?: string;
@@ -38,6 +21,7 @@ type EngineCommand =
 
 const engines = new Map<string, Promise<Worker>>();
 const compilations = new Map<string, ArrayBuffer>();
+const vectorPages = new WeakMap<ArrayBuffer, Promise<VectorPage[]>>();
 const packageDownloads = new Map<string, Promise<{ fileId: string; bytes: ArrayBuffer }>>();
 let compilationQueue: Promise<unknown> = Promise.resolve();
 
@@ -207,68 +191,101 @@ function compileDocument(source: string, signal?: AbortSignal): Promise<ArrayBuf
   return compilation;
 }
 
-export async function renderLatexPdf(
+async function convertPdfToSvg(pdfBytes: ArrayBuffer): Promise<VectorPage[]> {
+  const { Buffer, Document, DocumentWriter, Matrix } = await import("mupdf");
+  const pdf = Document.openDocument(pdfBytes, "application/pdf");
+  try {
+    const count = pdf.countPages();
+    if (count > 32) throw new Error("单个节点最多预览 32 页。");
+    const pages: VectorPage[] = [];
+    const decoder = new TextDecoder();
+    for (let index = 0; index < count; index++) {
+      if (index > 0) await new Promise((resolve) => window.setTimeout(resolve, 0));
+      const page = pdf.loadPage(index);
+      const buffer = new Buffer();
+      try {
+        const [left, top, right, bottom] = page.getBounds();
+        const width = right - left;
+        const height = bottom - top;
+        const writer = new DocumentWriter(buffer, "svg", "text=path");
+        try {
+          const device = writer.beginPage([0, 0, width, height]);
+          try {
+            page.runPageContents(device, Matrix.translate(-left, -top));
+            writer.endPage();
+            writer.close();
+          } finally {
+            device.destroy();
+          }
+          pages.push({ svg: decoder.decode(buffer.asUint8Array()), width, height });
+        } finally {
+          writer.destroy();
+        }
+      } finally {
+        buffer.destroy();
+        page.destroy();
+      }
+    }
+    return pages;
+  } finally {
+    pdf.destroy();
+  }
+}
+
+function getVectorPages(pdf: ArrayBuffer) {
+  let pending = vectorPages.get(pdf);
+  if (!pending) {
+    pending = convertPdfToSvg(pdf);
+    vectorPages.set(pdf, pending);
+    void pending.catch(() => vectorPages.delete(pdf));
+  }
+  return pending;
+}
+
+export async function renderXeLatexSvg(
   source: string,
   fontSize: number,
   color: string,
   signal?: AbortSignal,
 ): Promise<HTMLImageElement> {
-  const pdfBytes = await compileDocument(source, signal);
+  const pdf = await compileDocument(source, signal);
   signal?.throwIfAborted();
-  const task = getDocument({
-    data: new Uint8Array(pdfBytes.slice(0)),
-    isEvalSupported: false,
-    CMapReaderFactory: LatexCMapReader,
-  });
-  try {
-    const pdf = await task.promise;
-    if (pdf.numPages > 32) throw new Error("单个节点最多预览 32 页。");
-    const pages = await Promise.all(Array.from({ length: pdf.numPages }, (_, index) => pdf.getPage(index + 1)));
-    const baseScale = fontSize / 10;
-    const viewports = pages.map((page) => page.getViewport({ scale: baseScale }));
-    const width = Math.max(1, Math.ceil(Math.max(...viewports.map((viewport) => viewport.width))));
-    const height = Math.max(
-      1,
-      viewports.reduce((sum, viewport) => sum + Math.ceil(viewport.height), 0),
-    );
-    const renderScale = Math.min(
-      2,
-      maximumRenderSize / Math.max(width, height),
-      Math.sqrt(12_000_000 / (width * height)),
-    );
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.ceil(width * renderScale));
-    canvas.height = Math.max(1, Math.ceil(height * renderScale));
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("无法创建 LaTeX 预览。");
-
-    let top = 0;
-    const pageCanvas = document.createElement("canvas");
-    for (const page of pages) {
-      const viewport = page.getViewport({ scale: baseScale * renderScale });
-      pageCanvas.width = Math.max(1, Math.ceil(viewport.width));
-      pageCanvas.height = Math.max(1, Math.ceil(viewport.height));
-      await page.render({ canvas: pageCanvas, viewport, background: "rgba(0,0,0,0)" }).promise;
-      context.drawImage(pageCanvas, 0, Math.round(top));
-      top += viewport.height;
-    }
-    // Keep explicit TeX colors and replace default black ink with the canvas theme color.
-    const ink = document.createElement("canvas").getContext("2d")!;
-    ink.fillStyle = color;
-    ink.fillRect(0, 0, 1, 1);
-    const [red, green, blue, opacity] = ink.getImageData(0, 0, 1, 1).data;
-    const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-    for (let index = 0; index < pixels.data.length; index += 4) {
-      if (pixels.data[index] === 0 && pixels.data[index + 1] === 0 && pixels.data[index + 2] === 0) {
-        pixels.data[index] = red;
-        pixels.data[index + 1] = green;
-        pixels.data[index + 2] = blue;
-        pixels.data[index + 3] *= opacity / 255;
+  const pages = await getVectorPages(pdf);
+  signal?.throwIfAborted();
+  const svg = document.createElementNS(svgNamespace, "svg");
+  svg.setAttribute("fill", color);
+  const scale = fontSize / 10;
+  const parser = new DOMParser();
+  let width = 1;
+  let height = 0;
+  for (const [index, page] of pages.entries()) {
+    const root = parser.parseFromString(page.svg, "image/svg+xml").documentElement;
+    if (root.localName !== "svg" || root.namespaceURI !== svgNamespace) throw new Error("无法读取 LaTeX 矢量页面。");
+    for (const element of [root, ...root.querySelectorAll("*")]) {
+      if (element.id) element.id = `p${index}-${element.id}`;
+      for (const attribute of Array.from(element.attributes)) {
+        if (attribute.localName === "href" && attribute.value.startsWith("#")) {
+          attribute.value = `#p${index}-${attribute.value.slice(1)}`;
+        } else if (attribute.value.includes("url(#")) {
+          attribute.value = attribute.value.replaceAll("url(#", `url(#p${index}-`);
+        } else if (
+          (attribute.localName === "fill" || attribute.localName === "stroke") &&
+          /^(?:#000(?:000)?|black)$/i.test(attribute.value) &&
+          !element.closest("mask")
+        ) {
+          attribute.value = color;
+        }
       }
     }
-    context.putImageData(pixels, 0, 0);
-    return await snapshotLatexCanvas(canvas, width, height);
-  } finally {
-    await task.destroy();
+    root.setAttribute("y", String(height));
+    root.setAttribute("width", String(page.width * scale));
+    root.setAttribute("height", String(page.height * scale));
+    svg.appendChild(document.importNode(root, true));
+    width = Math.max(width, page.width * scale);
+    height += Math.ceil(page.height * scale);
   }
+  const logicalWidth = Math.ceil(width);
+  const logicalHeight = Math.max(height, 1);
+  svg.setAttribute("viewBox", `0 0 ${logicalWidth} ${logicalHeight}`);
+  return loadLatexSvgImage(svg, logicalWidth, logicalHeight);
 }

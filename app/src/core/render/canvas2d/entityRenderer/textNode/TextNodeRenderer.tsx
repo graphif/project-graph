@@ -11,7 +11,7 @@ import { Settings } from "@/core/service/Settings";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { getTextSize, resolveFontFamily } from "@/utils/font";
 import { formatKeyBindSequenceToString } from "@/utils/keyDisplay";
-import { hasLatexContent, renderLatexImage } from "@/utils/latexRendering";
+import { hasLatexContent, renderLatexSvgImage } from "@/utils/latexRendering";
 import { Color, colorInvert, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import i18next from "i18next";
@@ -239,7 +239,7 @@ export class TextNodeRenderer {
       };
       entry.request = request;
       const requestedEntry = entry;
-      void renderLatexImage(
+      void renderLatexSvgImage(
         {
           source: node.text,
           kind: "text",

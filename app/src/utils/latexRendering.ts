@@ -1,7 +1,4 @@
-import { katexEmbeddedCss } from "@/utils/katexEmbeddedCss";
 import { extractLatexSource } from "@/utils/latex";
-import katex from "katex";
-import "katex/dist/katex.min.css";
 
 export type LatexRenderOptions = {
   source: string;
@@ -128,15 +125,16 @@ ${body}
 type BrowserRenderer = (source: string, display: boolean) => string;
 
 let snapshotQueue: Promise<unknown> = Promise.resolve();
+let mathJaxRenderer: { preamble: string; render: BrowserRenderer } | undefined;
 
 export function renderLatexPreview(options: LatexRenderOptions, signal?: AbortSignal) {
   return renderLatex(options, (resolved, render) => createBrowserContent(resolved, render), signal);
 }
 
-export function renderLatexImage(options: LatexRenderOptions, signal?: AbortSignal) {
+export function renderLatexSvgImage(options: LatexRenderOptions, signal?: AbortSignal) {
   return renderLatex(
     options,
-    (resolved, render, useKatexCss) => {
+    (resolved, render) => {
       const snapshot = snapshotQueue.then(async () => {
         signal?.throwIfAborted();
         await new Promise<void>((resolve) => {
@@ -147,7 +145,7 @@ export function renderLatexImage(options: LatexRenderOptions, signal?: AbortSign
           }
         });
         signal?.throwIfAborted();
-        return snapshotBrowserContent(createBrowserContent(resolved, render), useKatexCss);
+        return browserContentToSvgImage(createBrowserContent(resolved, render));
       });
       snapshotQueue = snapshot.catch(() => undefined);
       return snapshot;
@@ -158,7 +156,7 @@ export function renderLatexImage(options: LatexRenderOptions, signal?: AbortSign
 
 async function renderLatex<T extends HTMLElement>(
   options: LatexRenderOptions,
-  display: (resolved: LatexRenderOptions, render: BrowserRenderer, useKatexCss: boolean) => T | Promise<T>,
+  display: (resolved: LatexRenderOptions, render: BrowserRenderer) => T | Promise<T>,
   signal?: AbortSignal,
 ): Promise<HTMLImageElement | T> {
   if (options.kind === "formula") {
@@ -166,28 +164,17 @@ async function renderLatex<T extends HTMLElement>(
     if (formula !== null) options = { ...options, source: formula };
   }
   const textOnly = options.kind === "text" && !hasLatexContent(options.source);
-  const preamble = parsePreamble(textOnly ? "" : options.preamble);
+  const sourcePreamble = textOnly ? "" : options.preamble;
+  const preamble = parsePreamble(sourcePreamble);
   if (preamble) {
-    if (preamble.katexCompatible) {
-      try {
-        return await display(
-          options,
-          (source, displayMode) =>
-            katex.renderToString(preamble.macros ? `${preamble.macros}\n${source}` : source, {
-              displayMode,
-              throwOnError: true,
-              output: "html",
-            }),
-          true,
-        );
-      } catch (error) {
-        if (!(error instanceof katex.ParseError || error instanceof SyntaxError)) throw error;
-      }
-    }
     try {
-      const { createMathJaxRenderer } = await import("@/utils/latexMathJax");
       signal?.throwIfAborted();
-      return await display(options, createMathJaxRenderer(preamble.macros, preamble.packages), false);
+      if (mathJaxRenderer?.preamble !== sourcePreamble) {
+        const { createMathJaxRenderer } = await import("@/utils/latexMathJax");
+        signal?.throwIfAborted();
+        mathJaxRenderer = { preamble: sourcePreamble, render: createMathJaxRenderer(preamble.macros, preamble.packages) };
+      }
+      return await display(options, mathJaxRenderer.render);
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error;
       if (!/undefined control sequence|unknown environment|requires XeLaTeX/i.test(error.message)) throw error;
@@ -215,6 +202,7 @@ function parsePreamble(preamble: string) {
     ["amscd", "amscd"],
     ["bussproofs", "bussproofs"],
     ["centernot", "centernot"],
+    ["color", "color"],
   ]);
   const packages = new Set<string>();
   let needsXeLatex = false;
@@ -234,22 +222,15 @@ function parsePreamble(preamble: string) {
     : {
         macros: macros.trim(),
         packages: [...packages],
-        katexCompatible: [...packages].every((name) => name === "ams" || name === "mathtools"),
       };
 }
 
 async function renderWithXeLatex(options: LatexRenderOptions, signal?: AbortSignal): Promise<HTMLImageElement> {
-  const { renderLatexPdf } = await import("@/utils/latexWasm");
-  return renderLatexPdf(buildLatexDocument(options), options.fontSize, options.color, signal);
+  const { renderXeLatexSvg } = await import("@/utils/latexWasm");
+  return renderXeLatexSvg(buildLatexDocument(options), options.fontSize, options.color, signal);
 }
 
-const latexLayout = `
-    .pg-latex .katex .text, .pg-latex .katex .cjk_fallback { font-family: inherit; }
-    .pg-latex .katex .katex-html .tag { position: static; margin-left: 1em; }
-    .pg-latex .katex-display { margin: 0.35em 0; text-align: left; }
-    .pg-latex .katex-display > .katex { text-align: left; }
-    .pg-latex mjx-container[display="true"] { display: block; margin: 0.35em 0; }
-    .pg-latex .katex { font-size: 1em; }`;
+const latexLayout = `.pg-latex mjx-container[display="true"] { display: block; margin: 0.35em 0; }`;
 
 function createBrowserContent(options: LatexRenderOptions, render: BrowserRenderer) {
   const content = document.createElement("div");
@@ -274,9 +255,6 @@ function createBrowserContent(options: LatexRenderOptions, render: BrowserRender
       formula.style.whiteSpace = "nowrap";
       if (!displayMode) formula.style.display = "inline-block";
       formula.innerHTML = render(part.source, displayMode);
-      for (const text of formula.querySelectorAll<HTMLElement>(".text, .cjk_fallback")) {
-        text.style.fontFamily = options.fontFamily;
-      }
       for (const text of formula.querySelectorAll("svg text")) text.setAttribute("font-family", options.fontFamily);
       content.appendChild(formula);
     }
@@ -299,13 +277,34 @@ function createBrowserContent(options: LatexRenderOptions, render: BrowserRender
   return content;
 }
 
-async function snapshotBrowserContent(content: HTMLDivElement, useKatexCss: boolean): Promise<HTMLImageElement> {
-  const style = content.querySelector("style");
-  if (style && useKatexCss) style.textContent = katexEmbeddedCss + latexLayout;
+async function browserContentToSvgImage(content: HTMLDivElement): Promise<HTMLImageElement> {
   Object.assign(content.style, { position: "fixed", left: "-99999px", top: "0", visibility: "hidden" });
   document.body.append(content);
   try {
     await document.fonts.ready;
+    // MathJax uses ex units, which can resolve differently inside a scaled SVG image.
+    // Resolve the outer formula boxes in the same layout used to measure the text.
+    const properties = ["vertical-align", "min-width", "margin-left", "margin-right"];
+    const formulaBoxes = Array.from(content.querySelectorAll<SVGSVGElement>("mjx-container > svg"), (svg) => {
+      const { width, height } = svg.getBoundingClientRect();
+      const style = getComputedStyle(svg);
+      const lengths = properties
+        .filter((property) => svg.style.getPropertyValue(property))
+        .map((property) => [property, style.getPropertyValue(property)] as const);
+      const container = svg.parentElement;
+      const containerMinWidth = container?.style.minWidth ? getComputedStyle(container).minWidth : "";
+      return { svg, width, height, lengths, container, containerMinWidth };
+    });
+    for (const { svg, width, height, lengths, container, containerMinWidth } of formulaBoxes) {
+      if (width > 0 && height > 0) {
+        svg.setAttribute("width", String(width));
+        svg.setAttribute("height", String(height));
+      }
+      for (const [property, value] of lengths) {
+        if (value.endsWith("px")) svg.style.setProperty(property, value);
+      }
+      if (container && containerMinWidth.endsWith("px")) container.style.minWidth = containerMinWidth;
+    }
     const layoutWidth = Math.ceil(content.getBoundingClientRect().width);
     content.style.width = `${layoutWidth}px`;
     // Keep the measured line width inside the SVG, with separate room for glyph overhang.
@@ -316,51 +315,24 @@ async function snapshotBrowserContent(content: HTMLDivElement, useKatexCss: bool
       visibility: "visible",
     });
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("width", String(width));
-    svg.setAttribute("height", String(height));
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
     const foreignObject = document.createElementNS(svg.namespaceURI, "foreignObject");
     foreignObject.setAttribute("width", "100%");
     foreignObject.setAttribute("height", "100%");
     foreignObject.appendChild(content);
     svg.appendChild(foreignObject);
-    // Blob URLs for SVG foreignObject taint Canvas in Chromium, which prevents graph export.
-    const image = new Image();
-    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
-    await image.decode();
-    const scale = Math.min(
-      window.devicePixelRatio || 1,
-      2,
-      8192 / Math.max(width, height),
-      Math.sqrt(12_000_000 / (width * height)),
-    );
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.ceil(width * scale));
-    canvas.height = Math.max(1, Math.ceil(height * scale));
-    canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return snapshotLatexCanvas(canvas, width, height);
+    return loadLatexSvgImage(svg, width, height);
   } finally {
     content.remove();
   }
 }
 
-export async function snapshotLatexCanvas(canvas: HTMLCanvasElement, width: number, height: number) {
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((result) => (result ? resolve(result) : reject(new Error("无法导出 LaTeX 预览。"))));
-  });
-  const image = await loadLatexImage(blob);
-  image.width = width;
-  image.height = height;
+export async function loadLatexSvgImage(svg: SVGSVGElement, width: number, height: number): Promise<HTMLImageElement> {
+  svg.setAttribute("width", String(width));
+  svg.setAttribute("height", String(height));
+  const image = new Image();
+  // Chromium keeps a data URL with foreignObject origin-clean for Canvas/PNG export.
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
+  await image.decode();
   return image;
-}
-
-async function loadLatexImage(blob: Blob): Promise<HTMLImageElement> {
-  const url = URL.createObjectURL(blob);
-  try {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    return image;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
 }

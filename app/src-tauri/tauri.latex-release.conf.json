@@ -1,6 +1,6 @@
 {
   "productName": "Project Graph LaTeX",
-  "version": "4.2.6-latex.1",
+  "version": "4.2.6-latex.2",
   "identifier": "liren.project-graph-latex",
   "build": {
     "beforeBuildCommand": "pnpm --filter @graphif/project-graph build"
@@ -24,6 +24,12 @@
     "targets": ["nsis"],
     "createUpdaterArtifacts": false,
     "fileAssociations": [],
+    "resources": {
+      "../LICENSE": "licenses/project-graph-GPL-3.0.txt",
+      "../public/latex-engine/LICENSE": "licenses/swiftlatex-LICENSE.txt",
+      "../public/latex-engine/NOTICE": "licenses/swiftlatex-NOTICE.txt",
+      "../public/licenses/mupdf-AGPL-3.0.txt": "licenses/mupdf-AGPL-3.0.txt"
+    },
     "windows": {
       "nsis": {
         "installerHooks": null
