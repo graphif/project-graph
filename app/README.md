@@ -1,3 +1,9 @@
+**Project Graph LaTeX 改进版**支持在普通文本框中混排中英文与行内、多行公式，提供 SVG 矢量渲染、左右实时预览和全局导言区，无需安装 TeX Live。修复混排中文裁切和拖动选中文字误建节点的问题，并减少画布静止时的重绘。[下载 Windows x64 安装包](https://github.com/AlanHe0728/project-graph/releases/latest)
+
+**LaTeX 源码**位于 [`codex/latex-mode`](https://github.com/AlanHe0728/project-graph/tree/codex/latex-mode)。[v4.3.8-latex.2 对应源码](https://github.com/AlanHe0728/project-graph/tree/v4.3.8-latex.2) · [发行页及对应源码压缩包](https://github.com/AlanHe0728/project-graph/releases/latest)。
+
+历史开发记录：[`28b6184`](https://github.com/AlanHe0728/project-graph/commit/28b6184) 和 [`6f8ff2e`](https://github.com/AlanHe0728/project-graph/commit/6f8ff2e) 使用 OpenAI Codex。历史记录未保留可核实的具体模型版本。
+
 <div align="center">
 
 <img src="https://assets.graphif.dev/icon.png" width="96" height="96" alt="Project Graph 标志">

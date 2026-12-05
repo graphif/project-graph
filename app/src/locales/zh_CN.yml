@@ -897,6 +897,9 @@ settings:
     description: |
       注意不要和文本节点退出编辑模式的按键一样了，这样会导致冲突
       进而导致无法换行
+  latexMode:
+    title: LaTeX 模式
+    description: 让文字节点默认使用 LaTeX 编辑器，支持中英文字、行内公式和多行推导。在编辑器中可打开全局导言区。
   textNodeStartEditMode:
     title: 文本节点进入编辑模式
     options:
@@ -2736,6 +2739,23 @@ sounds:
   soundEnabled: 音效开关
 
 common:
+  latexEditor:
+    formulaTitle: 编辑 LaTeX 公式
+    textTitle: 编辑 LaTeX 文本
+    source: 源码
+    preview: 预览
+    preamble: 全局导言区
+    help: 行内公式用 $…$，独立公式用 $$…$$。可直接输入中文、换行和公式环境。
+    preambleHelp: 导言区应用于所有图中的 LaTeX 节点。可添加宏包和命令定义，首次使用未缓存的宏包时需要联网。
+    compiling: 正在渲染…
+    renderFailed: LaTeX 渲染失败
+    retry: 重试
+    exportWaiting: 正在等待公式渲染…
+    exportTimeout: 等待公式渲染超时，导出已停止。
+    finishEditing: 请结束文本编辑后再导出。
+    exportChanged: 公式在导出期间发生更改，请重试。
+    save: 保存
+    cancel: 取消
   editModeHint:
     startEditTitle: 进入编辑模式
     doubleClick: 双击

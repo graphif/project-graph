@@ -48,5 +48,6 @@ describe("camera after direct gestures", () => {
     expect(camera.currentScale).toBe(0.07422735362687596);
     expect(camera.targetScale).toBe(camera.currentScale);
     expect(camera.location).toEqual(location);
+    expect(renderer.transformWorld2View).not.toHaveBeenCalled();
   });
 });

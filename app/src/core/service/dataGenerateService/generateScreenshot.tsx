@@ -5,10 +5,9 @@ import { RecentFileManager } from "../dataFileService/RecentFileManager";
 import { ReferenceFileScanner } from "../dataFileService/ReferenceFileScanner";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { URI } from "vscode-uri";
-import { sleep } from "@/utils/sleep";
 import { Rectangle } from "@graphif/shapes";
-import { toast } from "sonner";
 import { Vector } from "@graphif/data-structures";
+import { prepareLatexExport } from "./stageExportEngine/prepareLatexExport";
 
 /**
  * 从一个文件中生成截图
@@ -26,6 +25,10 @@ export namespace GenerateScreenshot {
     targetRect: Rectangle,
     maxDimension: number = 1920,
   ): Promise<Blob> {
+    const visible = project.stageManager
+      .getEntities()
+      .filter((entity) => !project.renderer.isOverView(targetRect, entity));
+    const latex = await prepareLatexExport(project, visible);
     // 计算缩放比例，确保最终截图宽高不超过maxDimension
     let scaleFactor = 1;
     if (targetRect.width > maxDimension || targetRect.height > maxDimension) {
@@ -65,9 +68,7 @@ export namespace GenerateScreenshot {
       project.renderer.h = canvasHeight;
 
       // 渲染
-      project.loop();
-      await sleep(1000); // 1s
-      project.pause();
+      project.renderer.renderExportFrame(latex);
 
       // 将Canvas内容转换为Blob
       const blob = await new Promise<Blob>((resolve) => {
@@ -88,6 +89,7 @@ export namespace GenerateScreenshot {
       // 恢复渲染器尺寸
       project.renderer.w = originalRendererWidth;
       project.renderer.h = originalRendererHeight;
+      project.renderer.requestRedraw();
 
       // 清理临时资源
       tempCanvas.remove();
@@ -210,32 +212,27 @@ export namespace GenerateScreenshot {
     targetRect: Rectangle,
     maxDimension: number = 1920,
   ): Promise<Blob | undefined> {
+    // 保存原始相机状态
+    const originalScale = project.camera.currentScale;
+    const originalTargetScale = project.camera.targetScale;
+    const originalLocation = project.camera.location.clone();
+
     try {
-      // 保存原始相机状态
-      const originalScale = project.camera.currentScale;
-      const originalTargetScale = project.camera.targetScale;
-      const originalLocation = project.camera.location.clone();
+      // 添加40px的外边距留白
+      const margin = 40;
+      const expandedRect = new Rectangle(
+        targetRect.location.subtract(new Vector(margin, margin)),
+        targetRect.size.add(new Vector(margin * 2, margin * 2)),
+      );
 
-      try {
-        // 添加40px的外边距留白
-        const margin = 40;
-        const expandedRect = new Rectangle(
-          targetRect.location.subtract(new Vector(margin, margin)),
-          targetRect.size.add(new Vector(margin * 2, margin * 2)),
-        );
-
-        // 渲染并获取截图
-        const blob = await renderProjectToBlob(project, expandedRect, maxDimension);
-        return blob;
-      } finally {
-        // 恢复原始相机状态
-        project.camera.currentScale = originalScale;
-        project.camera.targetScale = originalTargetScale;
-        project.camera.location = originalLocation;
-      }
-    } catch (error) {
-      toast.error("从当前活动项目生成截图失败" + JSON.stringify(error));
-      return undefined;
+      // 渲染并获取截图
+      const blob = await renderProjectToBlob(project, expandedRect, maxDimension);
+      return blob;
+    } finally {
+      // 恢复原始相机状态
+      project.camera.currentScale = originalScale;
+      project.camera.targetScale = originalTargetScale;
+      project.camera.location = originalLocation;
     }
   }
 }

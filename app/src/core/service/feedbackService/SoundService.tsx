@@ -1,3 +1,4 @@
+import { appLocalDataDir, isAbsolute, join } from "@tauri-apps/api/path";
 import { readFile } from "@tauri-apps/plugin-fs";
 import { Settings } from "../Settings";
 
@@ -147,7 +148,8 @@ export namespace SoundService {
     // 缓存中没有
 
     // 读取文件为字符串
-    const uint8Array = await readFile(filePath);
+    const soundPath = (await isAbsolute(filePath)) ? filePath : await join(await appLocalDataDir(), filePath);
+    const uint8Array = await readFile(soundPath);
 
     // 创建 ArrayBuffer
     const arrayBuffer = uint8Array.buffer as ArrayBuffer;

@@ -897,6 +897,9 @@ settings:
     description: |
       注意不要和文本節點退出編輯模式的按鍵一樣了，這樣會導致衝突
       進而導致無法換行
+  latexMode:
+    title: LaTeX 模式
+    description: 讓文字節點默認使用 LaTeX 編輯器，支持中英文字、行內公式和多行推導。在編輯器中可打開全局導言區。
   textNodeStartEditMode:
     title: 文本節點進入編輯模式
     options:
@@ -2736,6 +2739,23 @@ sounds:
   soundEnabled: 音效開關
 
 common:
+  latexEditor:
+    formulaTitle: 編輯 LaTeX 公式
+    textTitle: 編輯 LaTeX 文本
+    source: 源碼
+    preview: 預覽
+    preamble: 全局導言區
+    help: 行內公式用 $…$，獨立公式用 $$…$$。可直接輸入中文、換行和公式環境。
+    preambleHelp: 導言區應用於所有圖中的 LaTeX 節點。可添加宏包和命令定義，首次使用未緩存的宏包時需要聯網。
+    compiling: 正在渲染…
+    renderFailed: LaTeX 渲染失敗
+    retry: 重試
+    exportWaiting: 正在等待公式渲染…
+    exportTimeout: 等待公式渲染超時，導出已停止。
+    finishEditing: 請結束文本編輯後再導出。
+    exportChanged: 公式在導出期間發生更改，請重試。
+    save: 保存
+    cancel: 取消
   editModeHint:
     startEditTitle: 進入編輯模式
     doubleClick: 雙擊

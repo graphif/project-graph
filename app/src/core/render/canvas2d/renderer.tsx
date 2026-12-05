@@ -2,6 +2,8 @@ import { Project, service } from "@/core/Project";
 import { Settings } from "@/core/service/Settings";
 import { MouseLocation } from "@/core/service/controlService/MouseLocation";
 import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/KeyBindsUI";
+import { MediaPlaybackManager } from "@/core/service/mediaPlaybackService/MediaPlaybackManager";
+import type { PreparedLatex } from "@/core/service/dataGenerateService/stageExportEngine/prepareLatexExport";
 import { StageObject } from "@/core/stage/stageObject/abstract/StageObject";
 import { ArcEdge } from "@/core/stage/stageObject/association/ArcEdge";
 import { CubicCatmullRomSplineEdge } from "@/core/stage/stageObject/association/CubicCatmullRomSplineEdge";
@@ -13,6 +15,11 @@ import { Color, mixColors, Vector } from "@graphif/data-structures";
 import { CubicBezierCurve, Rectangle } from "@graphif/shapes";
 import i18next from "i18next";
 import { GlobalMaskRenderer } from "./utilsRenderer/globalMaskRenderer";
+
+const INPUT_REDRAW_MS = 120;
+// Some extensions and asynchronously loaded assets still write directly to the stage.
+const IDLE_REDRAW_MS = 500;
+const CAMERA_REDRAW_THRESHOLD = 0.1; // CSS pixels
 
 /**
  * 渲染器
@@ -44,12 +51,21 @@ export class Renderer {
   deltaTime = 0;
 
   // 上一次记录fps的时间
-  private lastTime = performance.now();
+  private fpsSampleStart = performance.now();
   // 自上一次记录fps以来的帧数是几
   frameCount = 0;
   frameIndex = 0; // 无穷累加
   // 上一次记录的fps数值
   fps = 0;
+  private redrawRequested = true;
+  private lastPaintTime = -Infinity;
+  private paintedCameraX = 0;
+  private paintedCameraY = 0;
+  private paintedScale = 1;
+  private paintedShakeX = 0;
+  private paintedShakeY = 0;
+  private paintedAnimation = false;
+  latexForExport?: PreparedLatex;
 
   /**
    * 解决Canvas模糊问题
@@ -66,33 +82,74 @@ export class Renderer {
     this.project.canvas.element.style.width = `${newW}px`;
     this.project.canvas.element.style.height = `${newH}px`;
     this.project.canvas.ctx.scale(scale, scale);
+    this.requestRedraw();
   }
 
-  // 确保这个函数在软件打开的那一次调用
-  constructor(private readonly project: Project) {}
+  constructor(private readonly project: Project) {
+    project.on("stage-commit", this.requestRedraw);
+  }
+
+  requestRedraw = () => {
+    this.redrawRequested = true;
+  };
+
+  renderExportFrame(latex: PreparedLatex) {
+    this.latexForExport = latex;
+    try {
+      this.requestRedraw();
+      this.tick();
+    } finally {
+      this.latexForExport = undefined;
+      this.requestRedraw();
+    }
+  }
+
+  dispose() {
+    this.project.off("stage-commit", this.requestRedraw);
+  }
 
   /**
    * 渲染总入口
    * 建议此函数内部的调用就像一个清单一样，全是函数（这些函数都不是export的）。
-   * @returns
    */
   tick() {
-    if (Settings.isPauseRenderWhenManipulateOvertime) {
-      if (!this.project.controller.isManipulateOverTime()) {
-        this.tick_();
-      }
-    } else {
-      this.tick_();
-    }
-  }
-
-  private tick_() {
     if (this.pixelRatio !== (window.devicePixelRatio || 1)) {
       this.resizeWindow(this.w, this.h);
     }
-    this.updateFPS();
+    const now = performance.now();
+    const { location, currentScale, shakeLocation } = this.project.camera;
+    const cameraMoved =
+      Math.abs(location.x - this.paintedCameraX) * currentScale >= CAMERA_REDRAW_THRESHOLD ||
+      Math.abs(location.y - this.paintedCameraY) * currentScale >= CAMERA_REDRAW_THRESHOLD ||
+      (Math.abs(currentScale / this.paintedScale - 1) * Math.max(this.w, this.h)) / 2 >= CAMERA_REDRAW_THRESHOLD ||
+      Math.abs(shakeLocation.x - this.paintedShakeX) >= CAMERA_REDRAW_THRESHOLD ||
+      Math.abs(shakeLocation.y - this.paintedShakeY) >= CAMERA_REDRAW_THRESHOLD;
+    const animating =
+      this.project.effects.effectsCount > 0 ||
+      this.project.contentSearch.searchResultNodes.length > 0 ||
+      MediaPlaybackManager.isPlayingIn(this.project);
+    if (!this.redrawRequested && !cameraMoved) {
+      if (Settings.isPauseRenderWhenManipulateOvertime && this.project.controller.isManipulateOverTime(now)) return;
+      if (
+        !animating &&
+        !this.paintedAnimation &&
+        now - this.project.controller.lastManipulateTime >= INPUT_REDRAW_MS &&
+        now - this.lastPaintTime < IDLE_REDRAW_MS
+      ) {
+        return;
+      }
+    }
+
+    this.redrawRequested = false;
+    this.paintedCameraX = location.x;
+    this.paintedCameraY = location.y;
+    this.paintedScale = currentScale;
+    this.paintedShakeX = shakeLocation.x;
+    this.paintedShakeY = shakeLocation.y;
+    this.paintedAnimation = animating;
+    this.updateFPS(now);
     const viewRectangle = this.getCoverWorldRectangle();
-    this.renderBackground();
+    this.renderBackground(viewRectangle);
     this.renderMainStageElements(viewRectangle);
 
     GlobalMaskRenderer.renderMask(this.project, MouseLocation.vector(), Settings.stealthModeReverseMask);
@@ -775,8 +832,7 @@ export class Renderer {
   /**
    * 渲染背景
    */
-  private renderBackground() {
-    const rect = this.getCoverWorldRectangle();
+  private renderBackground(rect: Rectangle) {
     // 先清空一下背景
     this.project.canvas.ctx.clearRect(0, 0, this.w, this.h);
     // 画canvas底色
@@ -803,19 +859,15 @@ export class Renderer {
   /**
    * 每次在frameTick最开始的时候调用一次
    */
-  private updateFPS() {
-    // 计算FPS
-    const now = performance.now();
-    const deltaTime = (now - this.lastTime) / 1000; // s
-    this.deltaTime = deltaTime;
-
+  private updateFPS(now: number) {
+    this.deltaTime = this.frameIndex === 0 ? 0 : (now - this.lastPaintTime) / 1000;
+    this.lastPaintTime = now;
     this.frameIndex++;
-    const currentTime = performance.now();
     this.frameCount++;
-    if (currentTime - this.lastTime > 1000) {
-      this.fps = this.frameCount;
+    if (now - this.fpsSampleStart >= 1000) {
+      this.fps = Math.round((this.frameCount * 1000) / (now - this.fpsSampleStart));
       this.frameCount = 0;
-      this.lastTime = currentTime;
+      this.fpsSampleStart = now;
     }
   }
 
