@@ -125,7 +125,18 @@ ${body}
 type BrowserRenderer = (source: string, display: boolean) => string;
 
 let snapshotQueue: Promise<unknown> = Promise.resolve();
+const snapshotCache = new Map<string, HTMLImageElement>();
+const maxCachedSnapshots = 32;
 let mathJaxRenderer: { preamble: string; render: BrowserRenderer } | undefined;
+
+function getCachedSnapshot(key: string) {
+  const image = snapshotCache.get(key);
+  if (image) {
+    snapshotCache.delete(key);
+    snapshotCache.set(key, image);
+  }
+  return image;
+}
 
 export function renderLatexPreview(options: LatexRenderOptions, signal?: AbortSignal) {
   return renderLatex(options, (resolved, render) => createBrowserContent(resolved, render), signal);
@@ -135,8 +146,22 @@ export function renderLatexSvgImage(options: LatexRenderOptions, signal?: AbortS
   return renderLatex(
     options,
     (resolved, render) => {
+      const key = JSON.stringify([
+        resolved.source,
+        resolved.kind,
+        resolved.preamble,
+        resolved.fontFamily,
+        resolved.fontWeight,
+        resolved.fontSize,
+        resolved.color,
+        resolved.width,
+      ]);
+      const cached = getCachedSnapshot(key);
+      if (cached) return cached;
       const snapshot = snapshotQueue.then(async () => {
         signal?.throwIfAborted();
+        const queuedResult = getCachedSnapshot(key);
+        if (queuedResult) return queuedResult;
         await new Promise<void>((resolve) => {
           if (typeof window.requestIdleCallback === "function") {
             window.requestIdleCallback(() => resolve(), { timeout: 100 });
@@ -145,7 +170,16 @@ export function renderLatexSvgImage(options: LatexRenderOptions, signal?: AbortS
           }
         });
         signal?.throwIfAborted();
-        return browserContentToSvgImage(createBrowserContent(resolved, render));
+        const image = await browserContentToSvgImage(createBrowserContent(resolved, render));
+        if (key.length + image.src.length <= 96 * 1024 && image.width * image.height <= 512 * 512) {
+          if (snapshotCache.size === maxCachedSnapshots) {
+            const oldest = snapshotCache.keys().next();
+            if (!oldest.done) snapshotCache.delete(oldest.value);
+          }
+          snapshotCache.set(key, image);
+        }
+        signal?.throwIfAborted();
+        return image;
       });
       snapshotQueue = snapshot.catch(() => undefined);
       return snapshot;
@@ -172,7 +206,10 @@ async function renderLatex<T extends HTMLElement>(
       if (mathJaxRenderer?.preamble !== sourcePreamble) {
         const { createMathJaxRenderer } = await import("@/utils/latexMathJax");
         signal?.throwIfAborted();
-        mathJaxRenderer = { preamble: sourcePreamble, render: createMathJaxRenderer(preamble.macros, preamble.packages) };
+        mathJaxRenderer = {
+          preamble: sourcePreamble,
+          render: createMathJaxRenderer(preamble.macros, preamble.packages),
+        };
       }
       return await display(options, mathJaxRenderer.render);
     } catch (error) {
@@ -230,7 +267,11 @@ async function renderWithXeLatex(options: LatexRenderOptions, signal?: AbortSign
   return renderXeLatexSvg(buildLatexDocument(options), options.fontSize, options.color, signal);
 }
 
-const latexLayout = `.pg-latex mjx-container[display="true"] { display: block; margin: 0.35em 0; }`;
+// The standalone SVG does not inherit the app's reset for inline SVG elements.
+const latexLayout = `
+.pg-latex mjx-container[display="true"] { display: block; margin: 0.35em 0; }
+.pg-latex mjx-container > svg { display: block; }
+`;
 
 function createBrowserContent(options: LatexRenderOptions, render: BrowserRenderer) {
   const content = document.createElement("div");

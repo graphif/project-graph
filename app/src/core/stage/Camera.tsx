@@ -152,40 +152,18 @@ export class Camera {
       }
     }
 
-    // 计算摩擦力
-    let friction = Vector.getZero();
-
-    if (!this.speed.isZero()) {
-      const speedSize = this.speed.magnitude();
-
-      friction = this.speed
-        .normalize()
-        .multiply(-1)
-        .multiply(Settings.moveFriction * speedSize ** this.frictionExponent)
-        .limitX(-300, 300)
-        .limitY(-300, 300);
+    if (!this.speed.isZero() || !this.accelerateCommander.isZero()) {
+      this.tickInertialMove();
     }
 
-    // 计算动力
-    /** 摄像机 >1放大 <1缩小，为了让放大的时候移动速度慢，所以取倒数 */
-    // 为了加强宏观快速移动，微观慢速移动的特性，动力计算公式再取了一个平方
-    let power = this.accelerateCommander.multiply(Settings.moveAmplitude * (1 / this.currentScale) ** 2);
-    power = power.limitX(-300, 300).limitY(-300, 300);
-
-    // 速度 = 速度 + 加速度（动力+摩擦力）
-    this.speed = this.speed.add(power).add(friction);
-    this.location = this.location.add(this.speed);
-
-    // 处理缩放
-    // 缩放的过程中应该维持摄像机中心点和鼠标滚轮交互位置的相对视野坐标的 不变性
-
-    /** 鼠标交互位置的view坐标系相对于画面左上角的坐标 */
-    const diffViewVector = this.project.renderer.transformWorld2View(this.targetLocationByScale);
-    const previousScale = this.currentScale;
-    this.dealCameraScaleInTick();
-    if (Settings.scaleCameraByMouseLocation && this.currentScale !== previousScale) {
-      if (this.tickNumber > this.allowScaleFollowMouseLocationTicks) {
-        this.setLocationByOtherLocation(this.targetLocationByScale, diffViewVector);
+    if (this.currentScale !== this.targetScale) {
+      const followPointer =
+        Settings.scaleCameraByMouseLocation && this.tickNumber > this.allowScaleFollowMouseLocationTicks;
+      const pointer = followPointer ? this.project.renderer.transformWorld2View(this.targetLocationByScale) : undefined;
+      const previousScale = this.currentScale;
+      this.dealCameraScaleInTick();
+      if (pointer && this.currentScale !== previousScale) {
+        this.setLocationByOtherLocation(this.targetLocationByScale, pointer);
       }
     }
     if (this.isStartZoomIn) {
@@ -196,6 +174,24 @@ export class Camera {
     }
     this.targetScale = Camera.validScale(this.targetScale, this.currentScale);
     this.tickNumber++;
+  }
+
+  private tickInertialMove() {
+    const friction = this.speed.isZero()
+      ? Vector.getZero()
+      : this.speed
+          .normalize()
+          .multiply(-1)
+          .multiply(Settings.moveFriction * this.speed.magnitude() ** this.frictionExponent)
+          .limitX(-300, 300)
+          .limitY(-300, 300);
+    // 缩小时提高世界坐标的移动速度，便于移动到较远的节点。
+    const power = this.accelerateCommander
+      .multiply(Settings.moveAmplitude * (1 / this.currentScale) ** 2)
+      .limitX(-300, 300)
+      .limitY(-300, 300);
+    this.speed = this.speed.add(power).add(friction);
+    this.location = this.location.add(this.speed);
   }
   /**
    * 当前的帧编号

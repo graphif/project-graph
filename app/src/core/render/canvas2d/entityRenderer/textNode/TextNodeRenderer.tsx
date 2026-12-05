@@ -190,6 +190,11 @@ export class TextNodeRenderer {
     }
   }
 
+  public hasRenderedLatex(node: TextNode) {
+    const entry = this.latexImages.get(node);
+    return Settings.latexMode && entry?.source === node.text && !!entry.image;
+  }
+
   private getLatexImage(node: TextNode, isLogicNode: boolean, shouldRenderText: boolean) {
     let entry = this.latexImages.get(node);
     if (!Settings.latexMode || isLogicNode) {
@@ -225,7 +230,7 @@ export class TextNodeRenderer {
       previous.fontSize !== fontSize ||
       previous.fontWeight !== fontWeight ||
       previous.color !== color ||
-      previous.width !== width
+      (previous.width !== width && !this.project.controller.entityResize.isResizing(node))
     ) {
       previous?.controller.abort();
       const request = {
@@ -268,7 +273,7 @@ export class TextNodeRenderer {
     }
     if (entry.image) {
       const scale = Math.min(1, (width ?? entry.image.width) / entry.image.width);
-      node.setRenderedLatexSize(new Vector(entry.image.width * scale, entry.image.height * scale));
+      node.setRenderedLatexSize(entry.image.width * scale, entry.image.height * scale);
       return { image: entry.image, scale };
     }
   }

@@ -12,25 +12,44 @@ const options: LatexRenderOptions = {
   color: "#222222",
 };
 
-it("keeps formula paths and surrounding text in the cached SVG image", async () => {
+it.each([
+  {
+    source: [
+      "切向加速度",
+      String.raw`$\left|\vec{a}_t\right|=\frac{d\left|\vec{v}\right|}{dt}=R\alpha,\alpha$为角加速度`,
+      String.raw`$\vec{a}_t$ 的方向：沿着圆周的切向`,
+    ].join("\n"),
+    text: "为角加速度",
+    displayBlocks: 0,
+  },
+  {
+    source: String.raw`$$m\vec a=m \vec a' + m \vec{a_0}$$代入$$F=m \vec a$$得到$$F-m \vec{a_0}=m \vec a'$$其中$-m \vec{a_0}$称之为惯性力`,
+    text: "称之为惯性力",
+    displayBlocks: 3,
+  },
+])("keeps formula paths and $text in the self-contained SVG", async ({ source, text, displayBlocks }) => {
   const fonts = Object.getOwnPropertyDescriptor(document, "fonts");
   Object.defineProperty(document, "fonts", { configurable: true, value: { ready: Promise.resolve() } });
   const formulaBox = vi
     .spyOn(SVGElement.prototype, "getBoundingClientRect")
     .mockReturnValue(new DOMRect(0, 0, 301.25, 56.5));
-  vi.stubGlobal("Image", class {
-    src = "";
-    decode() {
-      return Promise.resolve();
-    }
-  });
+  vi.stubGlobal(
+    "Image",
+    class {
+      src = "";
+      width = 320;
+      height = 320;
+      decode() {
+        return Promise.resolve();
+      }
+    },
+  );
   try {
-    const source = [
-      "切向加速度",
-      String.raw`$\left|\vec{a}_t\right|=\frac{d\left|\vec{v}\right|}{dt}=R\alpha,\alpha$为角加速度`,
-      String.raw`$\vec{a}_t$ 的方向：沿着圆周的切向`,
-    ].join("\n");
-    const image = await renderLatexSvgImage({ ...options, source });
+    const [image, duplicate] = await Promise.all([
+      renderLatexSvgImage({ ...options, source }),
+      renderLatexSvgImage({ ...options, source }),
+    ]);
+    expect(duplicate).toBe(image);
     const uriPrefix = "data:image/svg+xml;charset=utf-8,";
     expect(image.src.startsWith(uriPrefix)).toBe(true);
     const markup = decodeURIComponent(image.src.slice(uriPrefix.length));
@@ -39,7 +58,9 @@ it("keeps formula paths and surrounding text in the cached SVG image", async () 
     expect(formula?.getAttribute("width")).toBe("301.25");
     expect(formula?.getAttribute("height")).toBe("56.5");
     expect(formula?.querySelector("path")).not.toBeNull();
-    expect(svg.querySelector("foreignObject")?.textContent).toContain("为角加速度");
+    expect(svg.querySelector("foreignObject")?.textContent).toContain(text);
+    expect(svg.querySelector("foreignObject style")?.textContent).toContain("mjx-container > svg { display: block; }");
+    expect(svg.querySelectorAll('mjx-container[display="true"]')).toHaveLength(displayBlocks);
     expect(svg.querySelector("image")).toBeNull();
   } finally {
     formulaBox.mockRestore();
