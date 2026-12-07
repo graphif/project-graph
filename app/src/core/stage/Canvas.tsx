@@ -10,6 +10,7 @@ import { Vector } from "@graphif/data-structures";
 export class Canvas {
   ctx: CanvasRenderingContext2D;
   private resizeObserver?: ResizeObserver;
+  private unwatchBackground?: () => void;
   private readonly eventController = new AbortController();
 
   constructor(
@@ -115,7 +116,20 @@ export class Canvas {
   }
 
   mount(wrapper: HTMLDivElement) {
-    this.resizeObserver?.disconnect();
+    this.unmount();
+    const syncBackground = () => {
+      wrapper.toggleAttribute(
+        "data-pg-opaque-canvas",
+        Settings.windowBackgroundAlpha === 1 && !Settings.isStealthModeEnabled,
+      );
+    };
+    const unwatchOpacity = Settings.watch("windowBackgroundAlpha", syncBackground);
+    const unwatchStealth = Settings.watch("isStealthModeEnabled", syncBackground);
+    this.unwatchBackground = () => {
+      unwatchOpacity();
+      unwatchStealth();
+      wrapper.removeAttribute("data-pg-opaque-canvas");
+    };
     wrapper.innerHTML = "";
     wrapper.appendChild(this.element);
     this.project.renderer.resizeWindow(wrapper.clientWidth, wrapper.clientHeight);
@@ -151,7 +165,14 @@ export class Canvas {
 
   dispose() {
     this.eventController.abort();
-    this.resizeObserver?.disconnect();
+    this.unmount();
     this.element.remove();
+  }
+
+  unmount() {
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = undefined;
+    this.unwatchBackground?.();
+    this.unwatchBackground = undefined;
   }
 }

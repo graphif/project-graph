@@ -1,6 +1,7 @@
 windowControls:
   exitClickThrough: "按 {{shortcut}} 關閉窗口穿透點擊"
   alwaysOnTop: 窗口置頂
+  close: 關閉窗口
 
 nodeDetailsWindow:
   title: 詳細信息
