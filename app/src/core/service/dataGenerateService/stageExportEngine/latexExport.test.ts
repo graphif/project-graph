@@ -20,16 +20,16 @@ import { GenerateScreenshot } from "../generateScreenshot";
 function screenshotProject(prepareLatexImage: () => Promise<{ image: HTMLImageElement; scale: number }>) {
   const node = Object.create(TextNode.prototype) as TextNode;
   const canvas = document.createElement("canvas");
-  const renderExportFrame = vi.fn();
+  const captureCanvas = vi.fn(() => document.createElement("canvas"));
   const project = {
     camera: { currentScale: 1, targetScale: 1, location: Vector.getZero() },
     stageManager: { getEntities: () => [node] },
     sectionMethods: { isEntityHiddenByBigTitleSection: () => false },
     textNodeRenderer: { prepareLatexImage },
     canvas: { element: canvas, ctx: canvas.getContext("2d") },
-    renderer: { isOverView: () => false, renderExportFrame, requestRedraw: vi.fn(), w: 100, h: 100 },
+    renderer: { isOverView: () => false, captureCanvas },
   } as unknown as Project;
-  return { node, project, renderExportFrame };
+  return { node, project, captureCanvas };
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -43,26 +43,26 @@ it("waits for the actual formula image before drawing or taking a PNG", async ()
   const snapshot = vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((callback) => {
     callback(new Blob(["png"], { type: "image/png" }));
   });
-  const { node, project, renderExportFrame } = screenshotProject(() => formula);
+  const { node, project, captureCanvas } = screenshotProject(() => formula);
   const pending = GenerateScreenshot.generateFromActiveProject(
     project,
     new Rectangle(Vector.getZero(), new Vector(100, 100)),
   );
   await Promise.resolve();
-  expect(renderExportFrame).not.toHaveBeenCalled();
+  expect(captureCanvas).not.toHaveBeenCalled();
   expect(snapshot).not.toHaveBeenCalled();
   const latex = { image: new Image(), scale: 1 };
   finish(latex);
   expect(await pending).toHaveProperty("type", "image/png");
-  expect(renderExportFrame).toHaveBeenCalledWith(new Map([[node, latex]]));
+  expect(captureCanvas).toHaveBeenCalledWith(182, 182, new Vector(50, 50), 1, new Map([[node, latex]]));
   expect(snapshot).toHaveBeenCalledOnce();
 });
 
 it("propagates a formula failure before drawing the PNG", async () => {
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ scale: vi.fn() } as never);
-  const { project, renderExportFrame } = screenshotProject(() => Promise.reject(new Error("macros unavailable")));
+  const { project, captureCanvas } = screenshotProject(() => Promise.reject(new Error("macros unavailable")));
   await expect(
     GenerateScreenshot.generateFromActiveProject(project, new Rectangle(Vector.getZero(), new Vector(100, 100))),
   ).rejects.toThrow("macros unavailable");
-  expect(renderExportFrame).not.toHaveBeenCalled();
+  expect(captureCanvas).not.toHaveBeenCalled();
 });

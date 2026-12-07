@@ -19,6 +19,14 @@ export class Canvas {
     const { signal } = this.eventController;
     element.tabIndex = -1;
     element.style.touchAction = "none";
+    element.addEventListener(
+      "contextrestored",
+      () => {
+        this.project.renderer.requestRedraw();
+        this.project.loop();
+      },
+      { signal },
+    );
     // 鼠标移动到画布上开始tick
     element.addEventListener(
       "mousemove",

@@ -73,15 +73,26 @@ export class Renderer {
    */
   resizeWindow(newW: number, newH: number) {
     const scale = window.devicePixelRatio || 1;
-    if (this.w === newW && this.h === newH && this.pixelRatio === scale) return;
+    const { element, ctx } = this.project.canvas;
+    const width = Math.round(newW * scale);
+    const height = Math.round(newH * scale);
+    if (
+      this.w === newW &&
+      this.h === newH &&
+      this.pixelRatio === scale &&
+      element.width === width &&
+      element.height === height
+    )
+      return;
     this.w = newW;
     this.h = newH;
     this.pixelRatio = scale;
-    this.project.canvas.element.width = newW * scale;
-    this.project.canvas.element.height = newH * scale;
-    this.project.canvas.element.style.width = `${newW}px`;
-    this.project.canvas.element.style.height = `${newH}px`;
-    this.project.canvas.ctx.scale(scale, scale);
+    if (element.width !== width) element.width = width;
+    if (element.height !== height) element.height = height;
+    element.style.width = `${newW}px`;
+    element.style.height = `${newH}px`;
+    ctx.imageSmoothingEnabled = Settings.antialiasing !== "disabled";
+    if (Settings.antialiasing !== "disabled") ctx.imageSmoothingQuality = Settings.antialiasing;
     this.requestRedraw();
   }
 
@@ -104,6 +115,47 @@ export class Renderer {
     }
   }
 
+  captureCanvas(width: number, height: number, center: Vector, scale: number, latex?: PreparedLatex) {
+    const canvas = this.project.canvas;
+    const camera = this.project.camera;
+    const original = {
+      element: canvas.element,
+      ctx: canvas.ctx,
+      width: this.w,
+      height: this.h,
+      pixelRatio: this.pixelRatio,
+      location: camera.location,
+      currentScale: camera.currentScale,
+      targetScale: camera.targetScale,
+      latex: this.latexForExport,
+    };
+    const target = document.createElement("canvas");
+    const ctx = target.getContext("2d");
+    if (!ctx) throw new Error("Canvas 2D context unavailable");
+    try {
+      canvas.element = target;
+      canvas.ctx = ctx;
+      this.resizeWindow(width, height);
+      camera.location = center;
+      camera.currentScale = scale;
+      camera.targetScale = scale;
+      this.latexForExport = latex;
+      this.paintViewport();
+      return target;
+    } finally {
+      canvas.element = original.element;
+      canvas.ctx = original.ctx;
+      this.w = original.width;
+      this.h = original.height;
+      this.pixelRatio = original.pixelRatio;
+      camera.location = original.location;
+      camera.currentScale = original.currentScale;
+      camera.targetScale = original.targetScale;
+      this.latexForExport = original.latex;
+      this.requestRedraw();
+    }
+  }
+
   dispose() {
     this.project.off("stage-commit", this.requestRedraw);
   }
@@ -113,9 +165,8 @@ export class Renderer {
    * 建议此函数内部的调用就像一个清单一样，全是函数（这些函数都不是export的）。
    */
   tick() {
-    if (this.pixelRatio !== (window.devicePixelRatio || 1)) {
-      this.resizeWindow(this.w, this.h);
-    }
+    this.resizeWindow(this.w, this.h);
+    if (this.w <= 0 || this.h <= 0) return;
     const now = performance.now();
     const { location, currentScale, shakeLocation } = this.project.camera;
     const cameraMoved =
@@ -148,6 +199,13 @@ export class Renderer {
     this.paintedShakeY = shakeLocation.y;
     this.paintedAnimation = animating;
     this.updateFPS(now);
+    this.paintViewport();
+  }
+
+  private paintViewport() {
+    const { element, ctx } = this.project.canvas;
+    // Resizing a backing store or restoring a lost context resets the drawing transform.
+    ctx.setTransform(element.width / this.w, 0, 0, element.height / this.h, 0, 0);
     const viewRectangle = this.getCoverWorldRectangle();
     this.renderBackground(viewRectangle);
     this.renderMainStageElements(viewRectangle);
@@ -833,15 +891,12 @@ export class Renderer {
    * 渲染背景
    */
   private renderBackground(rect: Rectangle) {
-    // 先清空一下背景
-    this.project.canvas.ctx.clearRect(0, 0, this.w, this.h);
-    // 画canvas底色
-    this.project.shapeRenderer.renderRect(
-      this.transformWorld2View(rect),
-      this.project.stageStyleManager.currentStyle.Background.toNewAlpha(Settings.windowBackgroundAlpha),
-      Color.Transparent,
-      0,
-    );
+    const ctx = this.project.canvas.ctx;
+    ctx.clearRect(0, 0, this.w, this.h);
+    ctx.fillStyle = this.project.stageStyleManager.currentStyle.Background.toNewAlpha(
+      Settings.windowBackgroundAlpha,
+    ).toString();
+    ctx.fillRect(0, 0, this.w, this.h);
     if (Settings.showBackgroundDots) {
       this.project.backgroundRenderer.renderDotBackground(rect);
     }
