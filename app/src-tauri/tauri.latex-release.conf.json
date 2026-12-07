@@ -1,0 +1,43 @@
+{
+  "productName": "Project Graph LaTeX",
+  "version": "4.3.8-latex.3",
+  "identifier": "liren.project-graph-latex",
+  "build": {
+    "beforeBuildCommand": "pnpm --filter @graphif/project-graph build"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Project Graph LaTeX",
+        "url": "/index.html",
+        "width": 1200,
+        "height": 800,
+        "decorations": false,
+        "transparent": true,
+        "noRedirectionBitmap": true,
+        "visible": false
+      }
+    ]
+  },
+  "bundle": {
+    "targets": ["nsis"],
+    "createUpdaterArtifacts": false,
+    "fileAssociations": [],
+    "resources": {
+      "../LICENSE": "licenses/project-graph-GPL-3.0.txt",
+      "../public/latex-engine/LICENSE": "licenses/swiftlatex-LICENSE.txt",
+      "../public/latex-engine/NOTICE": "licenses/swiftlatex-NOTICE.txt",
+      "../public/licenses/mupdf-AGPL-3.0.txt": "licenses/mupdf-AGPL-3.0.txt"
+    },
+    "windows": {
+      "nsis": {
+        "installerHooks": null
+      }
+    }
+  },
+  "plugins": {
+    "deep-link": { "desktop": { "schemes": ["prg-latex"] } },
+    "updater": { "endpoints": [] }
+  }
+}

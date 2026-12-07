@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const APP_IDENTIFIER: &str = "liren.project-graph";
+pub const LATEX_APP_IDENTIFIER: &str = "liren.project-graph-latex";
 const STORE_FILE_NAME: &str = "ai-project-references.json";
 static NEXT_TEMPORARY_FILE_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -76,15 +77,24 @@ pub struct ProjectReferenceStore {
 }
 
 impl ProjectReferenceStore {
-    pub fn open_default() -> Result<Self, ProjectReferenceStoreError> {
+    pub fn open_default(identifier: &str) -> Result<Self, ProjectReferenceStoreError> {
         if let Some(path) = std::env::var_os("PROJECT_GRAPH_REFERENCE_STORE_PATH") {
             return Ok(Self {
                 path: PathBuf::from(path),
                 legacy_path: None,
             });
         }
+        if let Some(profile) = crate::portable_profile_path() {
+            return Ok(Self {
+                path: profile.join(STORE_FILE_NAME),
+                legacy_path: None,
+            });
+        }
         let data_directory = dirs::data_dir().ok_or(ProjectReferenceStoreError::PathUnavailable)?;
-        let path = data_directory.join(APP_IDENTIFIER).join(STORE_FILE_NAME);
+        if identifier != APP_IDENTIFIER {
+            return Self::open_isolated(&data_directory, identifier);
+        }
+        let path = data_directory.join(identifier).join(STORE_FILE_NAME);
         #[cfg(target_os = "macos")]
         let legacy_path = None;
         #[cfg(not(target_os = "macos"))]
@@ -95,6 +105,29 @@ impl ProjectReferenceStore {
                 .join(STORE_FILE_NAME)
         });
         Ok(Self { path, legacy_path })
+    }
+
+    fn open_isolated(
+        data_directory: &Path,
+        identifier: &str,
+    ) -> Result<Self, ProjectReferenceStoreError> {
+        let path = data_directory.join(identifier).join(STORE_FILE_NAME);
+        if !path.try_exists()? {
+            let _lock = acquire_reference_store_lock(&path)?;
+            if !path.try_exists()? {
+                // Older LaTeX installers used the upstream store. Read its atomically
+                // published snapshot without creating a lock or writing beside it.
+                let original_path = data_directory.join(APP_IDENTIFIER).join(STORE_FILE_NAME);
+                let original = read_store(&original_path)?;
+                for (key, value) in &original {
+                    if is_project_reference_key(key) {
+                        decode_snapshot(value)?;
+                    }
+                }
+                write_store_atomically(&path, &original)?;
+            }
+        }
+        Ok(Self { path, legacy_path: None })
     }
 
     pub fn load(
@@ -323,11 +356,14 @@ fn write_store_atomically(
 
 #[tauri::command]
 pub(crate) async fn load_project_reference_snapshot(
+    app: tauri::AppHandle,
     project_uri: String,
     legacy_project_uri: Option<String>,
 ) -> Result<Option<Value>, String> {
+    let identifier = app.config().identifier.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        ProjectReferenceStore::open_default()?.load(&project_uri, legacy_project_uri.as_deref())
+        ProjectReferenceStore::open_default(&identifier)?
+            .load(&project_uri, legacy_project_uri.as_deref())
     })
     .await
     .map_err(|error| error.to_string())?
@@ -336,11 +372,13 @@ pub(crate) async fn load_project_reference_snapshot(
 
 #[tauri::command]
 pub(crate) async fn save_project_reference_snapshot(
+    app: tauri::AppHandle,
     project_uri: String,
     references: Value,
 ) -> Result<(), String> {
+    let identifier = app.config().identifier.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        ProjectReferenceStore::open_default()?.save(&project_uri, references)
+        ProjectReferenceStore::open_default(&identifier)?.save(&project_uri, references)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -673,7 +711,7 @@ mod tests {
     #[test]
     fn default_store_uses_the_tauri_roaming_app_data_contract() {
         assert!(std::env::var_os("PROJECT_GRAPH_REFERENCE_STORE_PATH").is_none());
-        let store = ProjectReferenceStore::open_default().unwrap();
+        let store = ProjectReferenceStore::open_default(APP_IDENTIFIER).unwrap();
         let roaming_app_data = std::env::var_os("APPDATA").unwrap();
 
         assert_eq!(
@@ -682,5 +720,29 @@ mod tests {
                 .join(APP_IDENTIFIER)
                 .join(STORE_FILE_NAME)
         );
+    }
+
+    #[test]
+    fn latex_installation_seeds_its_store_once_and_never_writes_to_upstream() {
+        let directory = TestDirectory::new();
+        let data = &directory.0;
+        let original = data.join(APP_IDENTIFIER).join(STORE_FILE_NAME);
+        fs::create_dir_all(original.parent().unwrap()).unwrap();
+        let uri = "file:///notations.prg";
+        let document = |count| json!({
+            (project_key(uri)): {"version": 1, "references": snapshot(count), "updatedAt": 0},
+        });
+        let bytes = document(1).to_string();
+        fs::write(&original, &bytes).unwrap();
+
+        let store = ProjectReferenceStore::open_isolated(data, LATEX_APP_IDENTIFIER).unwrap();
+        assert_eq!(store.load(uri, None).unwrap(), Some(snapshot(1)));
+        store.save(uri, snapshot(2)).unwrap();
+        assert_eq!(fs::read_to_string(&original).unwrap(), bytes);
+        assert!(!lock_path(&original).exists());
+
+        fs::write(&original, document(3).to_string()).unwrap();
+        let reopened = ProjectReferenceStore::open_isolated(data, LATEX_APP_IDENTIFIER).unwrap();
+        assert_eq!(reopened.load(uri, None).unwrap(), Some(snapshot(2)));
     }
 }

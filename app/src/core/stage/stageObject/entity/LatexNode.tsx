@@ -1,13 +1,15 @@
 import { Project } from "@/core/Project";
+import { Renderer } from "@/core/render/canvas2d/renderer";
+import { Settings } from "@/core/service/Settings";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { Color, Vector } from "@graphif/data-structures";
 import { id, passExtraAtArg1, passObject, serializable } from "@graphif/serializer";
 import { Rectangle } from "@graphif/shapes";
-import katex from "katex";
 import { toast } from "sonner";
-// 以 raw CSS 字符串形式 import katex 样式，用于嵌入 SVG foreignObject
-import { katexEmbeddedCss } from "@/utils/katexEmbeddedCss";
+import { resolveFontFamily } from "@/utils/font";
+import { renderLatexSvgImage, waitForLatex } from "@/utils/latexRendering";
+import i18next from "i18next";
 
 /**
  * LaTeX 公式节点
@@ -51,12 +53,15 @@ export class LatexNode extends ConnectableEntity {
   svgOriginalSize: Vector = Vector.getZero();
   /** 渲染状态 */
   state: "loading" | "success" | "error" = "loading";
-  /**
-   * 当前图片实际渲染时使用的颜色（CSS color 字符串，如 rgba(...) / #rrggbb）。
-   * LatexNodeRenderer 在每帧对比"应显示颜色"与此值，不一致时触发重新渲染。
-   */
-  currentRenderedColorCss: string = "";
-  private renderVersion = 0;
+  private renderRequest?: {
+    source: string;
+    preamble: string;
+    fontSetting: string;
+    color: string;
+    controller: AbortController;
+    pending?: Promise<void>;
+  };
+  private renderError?: unknown;
 
   /** 节点是否被选中 */
   _isSelected: boolean = false;
@@ -105,7 +110,7 @@ export class LatexNode extends ConnectableEntity {
 
     // 异步渲染 LaTeX 公式，初始颜色：透明色→主题边框色，否则→用户自定义色
     const initColor = color.a === 0 ? this.project.stageStyleManager.currentStyle.StageObjectBorder : color;
-    this.renderLatexToImage(latexSource, initColor.toString());
+    void this.ensureRendered(initColor.toString());
   }
 
   /**
@@ -155,121 +160,85 @@ export class LatexNode extends ConnectableEntity {
     this.moveTo(oldRect.location.clone().add(locationDelta));
   }
 
-  /**
-   * 更新 LaTeX 源码并重新渲染
-   * @param newLatex 新的 LaTeX 字符串
-   * @param colorCss 渲染颜色（CSS color 字符串，如 "rgba(255,0,0,0.5)" / "#ffffff"），不传则沿用当前已记录的颜色
-   */
-  public async updateLatex(newLatex: string, colorCss?: string): Promise<void> {
+  public async updateLatex(newLatex: string): Promise<void> {
     this.latexSource = newLatex;
-    await this.renderLatexToImage(newLatex, colorCss ?? (this.currentRenderedColorCss || "#000000"));
+    const color = this.color.a === 0 ? this.project.stageStyleManager.currentStyle.StageObjectBorder : this.color;
+    await this.ensureRendered(color.toString());
   }
 
-  /**
-   * 以指定颜色重新渲染当前 LaTeX（颜色变化时由 LatexNodeRenderer 调用）
-   */
-  public async reRenderWithColor(colorCss: string): Promise<void> {
-    await this.renderLatexToImage(this.latexSource, colorCss);
-  }
+  public ensureRendered(color: string) {
+    const source = this.latexSource;
+    const preamble = Settings.latexPreamble;
+    const fontSetting = Settings.defaultFontFamily;
+    if (
+      this.renderRequest?.source === source &&
+      this.renderRequest.preamble === preamble &&
+      this.renderRequest.fontSetting === fontSetting &&
+      this.renderRequest.color === color
+    )
+      return this.renderRequest.pending;
 
-  /**
-   * 将 LaTeX 字符串渲染为 HTMLImageElement
-   * 流程：katex.renderToString → SVG foreignObject → Blob URL → Image
-   * @param latex LaTeX 源码
-   * @param colorCss 公式颜色（CSS color 字符串，如 "rgba(255,0,0,0.5)" / "#ffffff"）
-   */
-  private async renderLatexToImage(latex: string, colorCss: string = "#000000"): Promise<void> {
-    const version = ++this.renderVersion;
-    if (!latex.trim()) {
-      this.state = "error";
-      return;
+    this.renderRequest?.controller.abort();
+    const request: NonNullable<LatexNode["renderRequest"]> = {
+      source,
+      preamble,
+      fontSetting,
+      color,
+      controller: new AbortController(),
+    };
+    this.renderRequest = request;
+    this.renderError = undefined;
+    this.state = source.trim() ? "loading" : "error";
+    if (source.trim()) {
+      request.pending = this.renderImage(request);
+      return request.pending;
     }
-    this.state = "loading";
-    let measureDiv: HTMLDivElement | undefined;
-    let url: string | undefined;
+  }
+
+  public async prepareLatexImage(signal: AbortSignal) {
+    signal.throwIfAborted();
+    const color = this.color.a === 0 ? this.project.stageStyleManager.currentStyle.StageObjectBorder : this.color;
+    if (this.state === "error") this.renderRequest = undefined;
+    const pending = this.ensureRendered(color.toString());
+    const request = this.renderRequest;
+    if (pending) await waitForLatex(pending, signal);
+    signal.throwIfAborted();
+    if (request !== this.renderRequest || request?.source !== this.latexSource) {
+      throw new Error(i18next.t("latexEditor.exportChanged", { ns: "common" }));
+    }
+    if (this.state !== "success") {
+      throw this.renderError ?? new Error(i18next.t("latexEditor.renderFailed", { ns: "common" }));
+    }
+    return { image: this.image, scale: this.getScale() };
+  }
+
+  private async renderImage(request: NonNullable<LatexNode["renderRequest"]>) {
     try {
-      // 1. 使用 katex 渲染为 HTML 字符串
-      const htmlContent = katex.renderToString(latex, {
-        throwOnError: true,
-        displayMode: true,
-        errorColor: "#cc0000",
-        output: "htmlAndMathml",
-      });
-
-      // 2. 获取 katex CSS（直接使用静态 import 的 CSS 字符串）
-      const katexCss = katexEmbeddedCss;
-
-      // 3. 先将 HTML 注入隐藏 div，测量实际渲染尺寸
-      measureDiv = document.createElement("div");
-      measureDiv.style.cssText =
-        "position:fixed;left:-9999px;top:-9999px;visibility:hidden;display:inline-block;font-size:32px;";
-      measureDiv.innerHTML = `<style>${katexCss}</style>${htmlContent}`;
-      document.body.appendChild(measureDiv);
-
-      // 等待浏览器布局
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-      await document.fonts.ready;
-      // KaTeX 的公式编号采用绝对定位，需显式留出空间，否则缩成图片后会压住公式。
-      for (const tag of measureDiv.querySelectorAll<HTMLElement>(".tag")) {
-        if (tag.parentElement) tag.parentElement.style.paddingRight = `${tag.getBoundingClientRect().width + 32}px`;
-      }
-
-      const measuredWidth = Math.ceil(measureDiv.getBoundingClientRect().width) || 200;
-      const measuredHeight = Math.ceil(measureDiv.getBoundingClientRect().height) || 60;
-      measureDiv.remove();
-      if (version !== this.renderVersion) return;
-
-      // 4. 构造 SVG，用 foreignObject 包裹 katex HTML
-      //    通过 color CSS 属性让 katex 公式颜色跟随传入的 colorCss
-      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("width", String(measuredWidth));
-      svg.setAttribute("height", String(measuredHeight));
-      const foreignObject = document.createElementNS("http://www.w3.org/2000/svg", "foreignObject");
-      foreignObject.setAttribute("width", String(measuredWidth));
-      foreignObject.setAttribute("height", String(measuredHeight));
-      measureDiv.style.cssText = `color:${colorCss};font-size:32px;width:${measuredWidth}px;height:${measuredHeight}px;box-sizing:border-box;`;
-      foreignObject.appendChild(measureDiv);
-      svg.appendChild(foreignObject);
-      // innerHTML 的 &nbsp; 等 HTML 实体不适用于 SVG XML，必须按命名空间序列化。
-      const svgContent = new XMLSerializer().serializeToString(svg);
-
-      // 5. 转为 Blob URL 并加载为 Image
-      const svgBlob = new Blob([svgContent], { type: "image/svg+xml;charset=utf-8" });
-      url = URL.createObjectURL(svgBlob);
-
-      const img = new Image();
-      await new Promise<void>((resolve, reject) => {
-        img.onload = () => {
-          if (version !== this.renderVersion) {
-            resolve();
-            return;
-          }
-          this.svgOriginalSize = new Vector(measuredWidth, measuredHeight);
-          this.image = img;
-          // 记录本次渲染使用的颜色，供 LatexNodeRenderer 对比
-          this.currentRenderedColorCss = colorCss;
-
-          // 更新碰撞箱大小
-          const scale = this.getScale();
-          const newSize = this.svgOriginalSize.multiply(scale);
-          this.collisionBox.shapes[0] = new Rectangle(this.rectangle.location.clone(), newSize);
-
-          this.state = "success";
-          resolve();
-        };
-        img.onerror = () => {
-          reject(new Error("图片加载失败"));
-        };
-        img.src = url!;
-      });
-    } catch (e) {
-      if (version === this.renderVersion) {
-        this.state = "error";
-        toast.error(`LaTeX 渲染失败：${String(e)}`);
-      }
+      const { source, preamble, color, controller } = request;
+      const image = await renderLatexSvgImage(
+        {
+          source,
+          preamble,
+          color,
+          kind: "formula",
+          fontSize: Renderer.FONT_SIZE,
+          fontFamily: resolveFontFamily(),
+        },
+        controller.signal,
+      );
+      if (this.renderRequest !== request) return;
+      this.svgOriginalSize = new Vector(image.width, image.height);
+      this.image = image;
+      this.updateCollisionBoxByScale();
+      this.updateFatherSectionByMove();
+      this.state = "success";
+    } catch (error) {
+      if (this.renderRequest !== request) return;
+      this.renderError = error;
+      this.state = "error";
+      toast.error(`LaTeX 渲染失败：${String(error)}`);
     } finally {
-      measureDiv?.remove();
-      if (url) URL.revokeObjectURL(url);
+      if (this.renderRequest === request) this.project.renderer.requestRedraw();
     }
   }
 

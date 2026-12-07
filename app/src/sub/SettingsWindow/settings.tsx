@@ -364,6 +364,7 @@ export const categories = {
       "arrowKeySelectOnlyInViewport",
     ],
     textNode: [
+      "latexMode",
       "textNodeStartEditMode",
       "textNodeContentLineBreak",
       "textNodeExitEditMode",

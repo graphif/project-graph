@@ -5,6 +5,7 @@ import { SvgUtils } from "@/core/render/svg/SvgUtils";
 import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import { LineEdge } from "@/core/stage/stageObject/association/LineEdge";
 import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
+import { LatexNode } from "@/core/stage/stageObject/entity/LatexNode";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { UrlNode } from "@/core/stage/stageObject/entity/UrlNode";
@@ -15,6 +16,7 @@ import React from "react";
 import ReactDOMServer from "react-dom/server";
 import { writeFile } from "@tauri-apps/plugin-fs";
 import mime from "mime";
+import { prepareLatexExport, type LatexExportImage, type PreparedLatex } from "./prepareLatexExport";
 
 export interface SvgExportConfig {
   imageMode: "absolutePath" | "relativePath" | "base64";
@@ -42,7 +44,7 @@ export class StageExportSvg {
     this.svgConfig = config;
   }
 
-  dumpNode(node: TextNode) {
+  dumpNode(node: TextNode, latex?: LatexExportImage) {
     if (node.isHiddenBySectionCollapse) {
       return <></>;
     }
@@ -66,22 +68,38 @@ export class StageExportSvg {
           2,
         )}
 
-        {SvgUtils.multiLineTextFromLeftTopWithWrap(
-          node.text,
-          node.rectangle.leftTop.add(
-            // 2025年1月23日 晚上，对这个地方进行了微调，但还没弄懂原理，只是看上去像是加了点偏移
-            // 着急发布节点多行文本的功能，所以先这样吧
-            new Vector(0, Renderer.NODE_PADDING + fontSize / 4),
-          ),
-          fontSize,
-          node.color.a === 1
-            ? colorInvert(node.color)
-            : colorInvert(this.project.stageStyleManager.currentStyle.Background),
-          limitWidth,
-          1.5,
-        )}
+        {latex
+          ? this.dumpLatexImage(node, latex)
+          : SvgUtils.multiLineTextFromLeftTopWithWrap(
+              node.text,
+              node.rectangle.leftTop.add(
+                // 2025年1月23日 晚上，对这个地方进行了微调，但还没弄懂原理，只是看上去像是加了点偏移
+                // 着急发布节点多行文本的功能，所以先这样吧
+                new Vector(0, Renderer.NODE_PADDING + fontSize / 4),
+              ),
+              fontSize,
+              node.color.a === 1
+                ? colorInvert(node.color)
+                : colorInvert(this.project.stageStyleManager.currentStyle.Background),
+              limitWidth,
+              1.5,
+            )}
         {this.dumpEntityDetails(node)}
       </g>
+    );
+  }
+
+  private dumpLatexImage(node: TextNode | LatexNode, latex: LatexExportImage) {
+    const padding = node instanceof TextNode ? node.getPadding() : 0;
+    return (
+      <image
+        key={node.uuid}
+        href={latex.image.src}
+        x={node.rectangle.left + padding}
+        y={node.rectangle.top + padding}
+        width={latex.image.width * latex.scale}
+        height={latex.image.height * latex.scale}
+      />
     );
   }
 
@@ -330,8 +348,14 @@ export class StageExportSvg {
     return new Rectangle(new Vector(minX, minY), new Vector(maxX - minX, maxY - minY));
   }
 
-  private dumpSelected(): React.ReactNode {
-    const selectedEntities = this.project.stageManager.getSelectedEntities();
+  private selectedEntities() {
+    const selected = this.project.stageManager.getSelectedEntities();
+    return [
+      ...new Set([...selected, ...this.project.sectionMethods.getAllEntitiesInSelectedSectionsOrEntities(selected)]),
+    ];
+  }
+
+  private dumpSelected(selectedEntities: Entity[], latex: PreparedLatex): React.ReactNode {
     if (selectedEntities.length === 0) {
       return "";
     }
@@ -342,14 +366,6 @@ export class StageExportSvg {
     const height = viewRectangle.size.y;
     // 计算画布的 viewBox
     const viewBox = `${viewRectangle.location.x} ${viewRectangle.location.y} ${width} ${height}`;
-    // fix:bug section选中了，但是内部的东西没有追加进入
-    const newEntities = this.project.sectionMethods.getAllEntitiesInSelectedSectionsOrEntities(selectedEntities);
-    // 合并两个数组并更新
-    for (const entity of newEntities) {
-      if (selectedEntities.indexOf(entity) === -1) {
-        selectedEntities.push(entity);
-      }
-    }
     // 所有实际包含的uuid集合
     const selectedEntitiesUUIDSet = new Set<string>();
     for (const entity of selectedEntities) {
@@ -376,7 +392,10 @@ export class StageExportSvg {
           })}
         {selectedEntities.map((entity) => {
           if (entity instanceof TextNode) {
-            return this.dumpNode(entity);
+            return this.dumpNode(entity, latex.get(entity));
+          } else if (entity instanceof LatexNode) {
+            const image = latex.get(entity);
+            return image && this.dumpLatexImage(entity, image);
           } else if (entity instanceof LineEdge) {
             return this.dumpEdge(entity);
           } else if (entity instanceof Section) {
@@ -399,7 +418,7 @@ export class StageExportSvg {
     );
   }
 
-  private dumpStage(): React.ReactNode {
+  private dumpStage(latex: PreparedLatex): React.ReactNode {
     // 如果没有任何节点，则抛出一个异常
     if (this.project.stageManager.isNoEntity()) {
       throw new Error("No nodes in stage.");
@@ -425,7 +444,8 @@ export class StageExportSvg {
         {this.project.sectionMethods
           .getSortedSectionsByZ(this.project.stageManager.getSections())
           .map((section) => this.dumpSectionBase(section))}
-        {this.project.stageManager.getTextNodes().map((node) => this.dumpNode(node))}
+        {this.project.stageManager.getTextNodes().map((node) => this.dumpNode(node, latex.get(node)))}
+        {[...latex].map(([node, image]) => node instanceof LatexNode && this.dumpLatexImage(node, image))}
         {this.project.stageManager.getLineEdges().map((edge) => this.dumpEdge(edge))}
         {this.project.stageManager.getSections().map((section) => this.dumpSection(section))}
         {this.project.stageManager.getImageNodes().map((imageNode) => this.dumpImageNode(imageNode, this.svgConfig))}
@@ -438,16 +458,19 @@ export class StageExportSvg {
    * 将整个舞台导出为SVG字符串
    * @returns
    */
-  dumpStageToSVGString(): string {
-    return ReactDOMServer.renderToStaticMarkup(this.dumpStage());
+  async dumpStageToSVGString(): Promise<string> {
+    const latex = await prepareLatexExport(this.project, this.project.stageManager.getEntities());
+    return ReactDOMServer.renderToStaticMarkup(this.dumpStage(latex));
   }
 
   /**
    * 将选中的节点导出为SVG字符串
    * @returns
    */
-  dumpSelectedToSVGString(): string {
-    return ReactDOMServer.renderToStaticMarkup(this.dumpSelected());
+  async dumpSelectedToSVGString(): Promise<string> {
+    const selected = this.selectedEntities();
+    const latex = await prepareLatexExport(this.project, selected);
+    return ReactDOMServer.renderToStaticMarkup(this.dumpSelected(selected, latex));
   }
 
   /**
@@ -455,6 +478,7 @@ export class StageExportSvg {
    * @param filePath SVG文件保存路径
    */
   async exportStageToSVGFile(filePath: string): Promise<void> {
+    const latex = await prepareLatexExport(this.project, this.project.stageManager.getEntities());
     const outputDir = new Path(filePath).parent.toString();
     const imageNodes = this.project.stageManager.getImageNodes();
     const imageMap = new Map<string, string>();
@@ -488,7 +512,7 @@ export class StageExportSvg {
 
     try {
       // 生成SVG字符串并保存
-      const svgString = this.dumpStageToSVGString();
+      const svgString = ReactDOMServer.renderToStaticMarkup(this.dumpStage(latex));
       await writeFile(filePath, new TextEncoder().encode(svgString));
     } finally {
       // 清除导出上下文
@@ -502,7 +526,8 @@ export class StageExportSvg {
    */
   async exportSelectedToSVGFile(filePath: string): Promise<void> {
     const outputDir = new Path(filePath).parent.toString();
-    const selectedEntities = this.project.stageManager.getSelectedEntities();
+    const selectedEntities = this.selectedEntities();
+    const latex = await prepareLatexExport(this.project, selectedEntities);
     const imageNodes = selectedEntities.filter((entity): entity is ImageNode => entity instanceof ImageNode);
     const imageMap = new Map<string, string>();
 
@@ -535,7 +560,7 @@ export class StageExportSvg {
 
     try {
       // 生成SVG字符串并保存
-      const svgString = this.dumpSelectedToSVGString();
+      const svgString = ReactDOMServer.renderToStaticMarkup(this.dumpSelected(selectedEntities, latex));
       await writeFile(filePath, new TextEncoder().encode(svgString));
     } finally {
       // 清除导出上下文

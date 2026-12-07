@@ -103,6 +103,11 @@ html[data-theme-transition="ripple"] *::after {
   pointer-events: none;
 }
 
+[data-pg-opaque-canvas] {
+  /* A resized or lost canvas can temporarily have no pixels to composite. */
+  background-color: rgb(from var(--stage-background, black) r g b / 1);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   [data-slot="button"] {
     transition:

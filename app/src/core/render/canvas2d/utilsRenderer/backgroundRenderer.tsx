@@ -4,6 +4,8 @@ import { Project, service } from "@/core/Project";
 
 @service("backgroundRenderer")
 export class BackgroundRenderer {
+  private dotPaths?: { geometry: number[]; normal: Path2D; axis: Path2D };
+
   constructor(private readonly project: Project) {}
 
   /**
@@ -13,28 +15,53 @@ export class BackgroundRenderer {
    * @param height
    */
   renderDotBackground(viewRect: Rectangle) {
-    const currentGap = this.getCurrentGap();
     const gridColor = this.project.stageStyleManager.currentStyle.GridNormal;
     const axisColor = this.project.stageStyleManager.currentStyle.GridHeavy;
-    const dots = new Path2D();
-    const axisDots = new Path2D();
+    const { location, currentScale, shakeLocation } = this.project.camera;
+    const { w, h } = this.project.renderer;
+    const geometry = [
+      viewRect.left,
+      viewRect.top,
+      viewRect.right,
+      viewRect.bottom,
+      location.x,
+      location.y,
+      currentScale,
+      w,
+      h,
+      shakeLocation.x,
+      shakeLocation.y,
+    ];
+    const previous = this.dotPaths;
+    let paths = previous;
+    if (!paths || geometry.some((value, i) => value !== previous?.geometry[i])) {
+      const normal = new Path2D();
+      const axis = new Path2D();
+      const currentGap = this.getCurrentGap();
+      const xPositions = [...this.getLocationXIterator(viewRect, currentGap)].map((x) => ({
+        viewX: (x - location.x) * currentScale + w / 2 + shakeLocation.x,
+        onAxis: x === 0,
+      }));
 
-    for (const y of this.getLocationYIterator(viewRect, currentGap)) {
-      for (const x of this.getLocationXIterator(viewRect, currentGap)) {
-        const location = this.project.renderer.transformWorld2View(new Vector(x, y));
-        const onAxis = x === 0 || y === 0;
-        const radius = onAxis ? 1.5 : 1;
-        const path = onAxis ? axisDots : dots;
-        path.moveTo(location.x + radius, location.y);
-        path.arc(location.x, location.y, radius, 0, 2 * Math.PI);
+      for (const y of this.getLocationYIterator(viewRect, currentGap)) {
+        const viewY = (y - location.y) * currentScale + h / 2 + shakeLocation.y;
+        for (const { viewX, onAxis } of xPositions) {
+          const isAxisDot = onAxis || y === 0;
+          const radius = isAxisDot ? 1.5 : 1;
+          const path = isAxisDot ? axis : normal;
+          path.moveTo(viewX + radius, viewY);
+          path.arc(viewX, viewY, radius, 0, 2 * Math.PI);
+        }
       }
+      paths = { geometry, normal, axis };
+      this.dotPaths = paths;
     }
 
     const ctx = this.project.canvas.ctx;
     ctx.fillStyle = gridColor.toString();
-    ctx.fill(dots);
+    ctx.fill(paths.normal);
     ctx.fillStyle = axisColor.toString();
-    ctx.fill(axisDots);
+    ctx.fill(paths.axis);
   }
 
   /**

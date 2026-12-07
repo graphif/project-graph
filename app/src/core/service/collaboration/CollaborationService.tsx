@@ -262,6 +262,7 @@ export class CollaborationService implements Service {
       this.project.stageManager.updateReferences();
       this.project.historyManager.clearHistory();
       this.ackMap = cloneStageMap(doc);
+      this.project.renderer.requestRedraw();
     } finally {
       this.applyingRemote = false;
     }
@@ -387,11 +388,13 @@ export class CollaborationService implements Service {
         }
         this.project.emit("collab-presences", this.presences);
         this.emitState();
+        this.project.renderer.requestRedraw();
         break;
       case "cursor":
         if (msg.sessionId === this.sessionId) break;
         if (msg.x === null || msg.y === null) this.remoteCursors.delete(msg.sessionId);
         else this.remoteCursors.set(msg.sessionId, { sessionId: msg.sessionId, x: msg.x, y: msg.y });
+        this.project.renderer.requestRedraw();
         this.project.loop();
         break;
       case "cursor_chat":
@@ -399,6 +402,7 @@ export class CollaborationService implements Service {
         if (msg.x === null || msg.y === null || !msg.text) this.remoteCursorChats.delete(msg.sessionId);
         else
           this.remoteCursorChats.set(msg.sessionId, { sessionId: msg.sessionId, x: msg.x, y: msg.y, text: msg.text });
+        this.project.renderer.requestRedraw();
         this.project.loop();
         break;
       case "member":
