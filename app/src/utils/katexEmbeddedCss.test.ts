@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { katexEmbeddedCss } from "./katexEmbeddedCss";
+import { katexEmbeddedCss, katexEmbeddedFontFaces } from "./katexEmbeddedCss";
 
 describe("embedded KaTeX fonts", () => {
   it("embeds every font face without external font URLs", () => {
@@ -11,5 +11,7 @@ describe("embedded KaTeX fonts", () => {
     expect(katexEmbeddedCss).not.toMatch(/url\((?!"data:)/);
     expect(katexEmbeddedCss).toContain("KaTeX_Math");
     expect(katexEmbeddedCss).toContain("KaTeX_Size4");
+    expect(katexEmbeddedFontFaces.match(/@font-face\{[^}]+\}/g) ?? []).toHaveLength(20);
+    expect(katexEmbeddedFontFaces).not.toContain(".katex");
   });
 });
