@@ -50,3 +50,6 @@ export const katexEmbeddedCss = css.replace(/src:[^;}]+/g, (source) => {
   if (!font) throw new Error(`Missing embedded KaTeX font: ${name}`);
   return `src:url("${font}") format("woff2")`;
 });
+
+// Shadow DOM 内声明的 @font-face 在 Chromium/WebView2 中不会触发字体加载，需同步注册到文档级样式表。
+export const katexEmbeddedFontFaces = (katexEmbeddedCss.match(/@font-face\{[^}]+\}/g) ?? []).join("");

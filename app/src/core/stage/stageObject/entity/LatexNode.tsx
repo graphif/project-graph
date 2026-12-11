@@ -7,7 +7,18 @@ import { Rectangle } from "@graphif/shapes";
 import katex from "katex";
 import { toast } from "sonner";
 // 以 raw CSS 字符串形式 import katex 样式，用于嵌入 SVG foreignObject
-import { katexEmbeddedCss } from "@/utils/katexEmbeddedCss";
+import { katexEmbeddedCss, katexEmbeddedFontFaces } from "@/utils/katexEmbeddedCss";
+
+const LATEX_HORIZONTAL_PADDING = 4;
+
+function ensureKatexFontsRegistered(): void {
+  if (typeof document === "undefined" || !document.head) return;
+  if (document.head.querySelector("style[data-katex-embedded-fonts]")) return;
+  const style = document.createElement("style");
+  style.setAttribute("data-katex-embedded-fonts", "");
+  style.textContent = katexEmbeddedFontFaces;
+  document.head.appendChild(style);
+}
 
 /**
  * LaTeX 公式节点
@@ -185,6 +196,7 @@ export class LatexNode extends ConnectableEntity {
       return;
     }
     this.state = "loading";
+    let measureHost: HTMLDivElement | undefined;
     let measureDiv: HTMLDivElement | undefined;
     let url: string | undefined;
     try {
@@ -198,25 +210,39 @@ export class LatexNode extends ConnectableEntity {
 
       // 2. 获取 katex CSS（直接使用静态 import 的 CSS 字符串）
       const katexCss = katexEmbeddedCss;
+      ensureKatexFontsRegistered();
 
-      // 3. 先将 HTML 注入隐藏 div，测量实际渲染尺寸
+      // 3. 在隔离的 Shadow DOM 中测量实际渲染尺寸，避免宿主全局 * { font-family; box-sizing } 覆盖 KaTeX 继承字体导致测量宽度偏窄。
+      measureHost = document.createElement("div");
+      measureHost.style.cssText = "all:initial;position:fixed;left:-9999px;top:-9999px;opacity:0;pointer-events:none;";
+      const shadowRoot = measureHost.attachShadow({ mode: "open" });
       measureDiv = document.createElement("div");
-      measureDiv.style.cssText =
-        "position:fixed;left:-9999px;top:-9999px;visibility:hidden;display:inline-block;font-size:32px;";
+      measureDiv.style.cssText = `display:inline-block;font-size:32px;padding:0 ${LATEX_HORIZONTAL_PADDING}px;box-sizing:border-box;`;
       measureDiv.innerHTML = `<style>${katexCss}</style>${htmlContent}`;
-      document.body.appendChild(measureDiv);
+      shadowRoot.appendChild(measureDiv);
+      document.body.appendChild(measureHost);
 
       // 等待浏览器布局
       await new Promise((resolve) => requestAnimationFrame(resolve));
-      await document.fonts.ready;
+      await document.fonts?.ready;
       // KaTeX 的公式编号采用绝对定位，需显式留出空间，否则缩成图片后会压住公式。
       for (const tag of measureDiv.querySelectorAll<HTMLElement>(".tag")) {
         if (tag.parentElement) tag.parentElement.style.paddingRight = `${tag.getBoundingClientRect().width + 32}px`;
       }
 
-      const measuredWidth = Math.ceil(measureDiv.getBoundingClientRect().width) || 200;
-      const measuredHeight = Math.ceil(measureDiv.getBoundingClientRect().height) || 60;
+      const divRect = measureDiv.getBoundingClientRect();
+      const katexRect = measureDiv.querySelector<HTMLElement>(".katex")?.getBoundingClientRect();
+      const measuredWidth =
+        Math.ceil(
+          Math.max(
+            divRect.width,
+            measureDiv.scrollWidth,
+            katexRect ? katexRect.width + LATEX_HORIZONTAL_PADDING * 2 : 0,
+          ),
+        ) || 200;
+      const measuredHeight = Math.ceil(Math.max(divRect.height, measureDiv.scrollHeight, katexRect?.height ?? 0)) || 60;
       measureDiv.remove();
+      measureHost.remove();
       if (version !== this.renderVersion) return;
 
       // 4. 构造 SVG，用 foreignObject 包裹 katex HTML
@@ -224,10 +250,11 @@ export class LatexNode extends ConnectableEntity {
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       svg.setAttribute("width", String(measuredWidth));
       svg.setAttribute("height", String(measuredHeight));
+      svg.setAttribute("viewBox", `0 0 ${measuredWidth} ${measuredHeight}`);
       const foreignObject = document.createElementNS("http://www.w3.org/2000/svg", "foreignObject");
       foreignObject.setAttribute("width", String(measuredWidth));
       foreignObject.setAttribute("height", String(measuredHeight));
-      measureDiv.style.cssText = `color:${colorCss};font-size:32px;width:${measuredWidth}px;height:${measuredHeight}px;box-sizing:border-box;`;
+      measureDiv.style.cssText = `color:${colorCss};display:inline-block;font-size:32px;padding:0 ${LATEX_HORIZONTAL_PADDING}px;width:${measuredWidth}px;height:${measuredHeight}px;box-sizing:border-box;`;
       foreignObject.appendChild(measureDiv);
       svg.appendChild(foreignObject);
       // innerHTML 的 &nbsp; 等 HTML 实体不适用于 SVG XML，必须按命名空间序列化。
@@ -244,7 +271,9 @@ export class LatexNode extends ConnectableEntity {
             resolve();
             return;
           }
-          this.svgOriginalSize = new Vector(measuredWidth, measuredHeight);
+          const naturalWidth = img.naturalWidth || measuredWidth;
+          const naturalHeight = img.naturalHeight || measuredHeight;
+          this.svgOriginalSize = new Vector(naturalWidth, naturalHeight);
           this.image = img;
           // 记录本次渲染使用的颜色，供 LatexNodeRenderer 对比
           this.currentRenderedColorCss = colorCss;
@@ -269,6 +298,7 @@ export class LatexNode extends ConnectableEntity {
       }
     } finally {
       measureDiv?.remove();
+      measureHost?.remove();
       if (url) URL.revokeObjectURL(url);
     }
   }
