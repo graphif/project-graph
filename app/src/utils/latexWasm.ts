@@ -23,7 +23,18 @@ const engines = new Map<string, Promise<Worker>>();
 const compilations = new Map<string, ArrayBuffer>();
 const vectorPages = new WeakMap<ArrayBuffer, Promise<VectorPage[]>>();
 const packageDownloads = new Map<string, Promise<{ fileId: string; bytes: ArrayBuffer }>>();
-let compilationQueue: Promise<unknown> = Promise.resolve();
+const compilationQueue: Array<() => Promise<void>> = [];
+let compiling = false;
+
+async function drainCompilations() {
+  if (compiling) return;
+  compiling = true;
+  try {
+    while (compilationQueue.length) await compilationQueue.shift()!();
+  } finally {
+    compiling = false;
+  }
+}
 
 function waitForEngine(
   worker: Worker,
@@ -193,11 +204,11 @@ async function runEngine(
   return response.pdf;
 }
 
-export async function compileDocument(source: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+export async function compileDocument(source: string, signal?: AbortSignal, preview = false): Promise<ArrayBuffer> {
   signal?.throwIfAborted();
   const cached = compilations.get(source);
   if (cached) return Promise.resolve(cached);
-  const compilation = compilationQueue.then(async () => {
+  const compile = async () => {
     signal?.throwIfAborted();
     const completed = compilations.get(source);
     if (completed) return completed;
@@ -205,10 +216,30 @@ export async function compileDocument(source: string, signal?: AbortSignal): Pro
     signal?.throwIfAborted();
     const pdf = await runEngine("swiftlatexdvipdfm.js", "node.xdv", xdv, "compilepdf", signal);
     compilations.set(source, pdf);
-    if (compilations.size > 32) compilations.delete(compilations.keys().next().value!);
+    let bytes = 0;
+    for (const pdf of compilations.values()) bytes += pdf.byteLength;
+    for (const [key, pdf] of compilations) {
+      if (compilations.size <= 32 && bytes <= 16 * 1024 * 1024) break;
+      compilations.delete(key);
+      bytes -= pdf.byteLength;
+    }
     return pdf;
+  };
+  const compilation = new Promise<ArrayBuffer>((resolve, reject) => {
+    const run = async () => {
+      signal?.removeEventListener("abort", cancel);
+      await compile().then(resolve, reject);
+    };
+    const cancel = () => {
+      const index = compilationQueue.indexOf(run);
+      if (index >= 0) compilationQueue.splice(index, 1);
+      reject(signal?.reason);
+    };
+    signal?.addEventListener("abort", cancel, { once: true });
+    if (preview) compilationQueue.unshift(run);
+    else compilationQueue.push(run);
+    void drainCompilations();
   });
-  compilationQueue = compilation.catch(() => undefined);
   return waitForLatex(compilation, signal);
 }
 
@@ -268,8 +299,9 @@ export async function renderXeLatexSvg(
   fontSize: number,
   color: string,
   signal?: AbortSignal,
+  preview = false,
 ): Promise<HTMLImageElement> {
-  const pdf = await compileDocument(source, signal);
+  const pdf = await compileDocument(source, signal, preview);
   signal?.throwIfAborted();
   const pages = await getVectorPages(pdf);
   signal?.throwIfAborted();

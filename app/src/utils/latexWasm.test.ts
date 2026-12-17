@@ -39,10 +39,28 @@ it("terminates a canceled engine and immediately serves the next compile", async
   const first = compileDocument("canceled formula", controller.signal);
   const aborted = expect(first).rejects.toMatchObject({ name: "AbortError" });
   await vi.waitFor(() => expect(compiling).toHaveBeenCalledWith("compilelatex"));
-  const next = compileDocument("next formula");
+  const order: string[] = [];
+  const next = compileDocument("next formula").then((pdf) => {
+    order.push("canvas");
+    return pdf;
+  });
+  const queued = new AbortController();
+  const hidden = compileDocument("hidden formula", queued.signal);
+  const removed = expect(hidden).rejects.toMatchObject({ name: "AbortError" });
+  queued.abort();
+  const preview = compileDocument("editor preview", undefined, true).then(() => order.push("preview"));
   controller.abort();
   await aborted;
+  await removed;
+  await preview;
   await expect(next).resolves.toHaveProperty("byteLength", 1);
+  expect(order).toEqual(["preview", "canvas"]);
   expect(workers[0].terminate).toHaveBeenCalledOnce();
-  expect(compiling.mock.calls).toEqual([["compilelatex"], ["compilelatex"], ["compilepdf"]]);
+  expect(compiling.mock.calls).toEqual([
+    ["compilelatex"],
+    ["compilelatex"],
+    ["compilepdf"],
+    ["compilelatex"],
+    ["compilepdf"],
+  ]);
 });

@@ -12,6 +12,17 @@ const options: LatexRenderOptions = {
   color: "#222222",
 };
 
+it("reports an unsupported vardelta without starting XeLaTeX and respects a user macro", async () => {
+  const source = String.raw`光程差为$$\vardelta=\frac{d}{D}x+\frac{lambda}{2}$$`;
+  await expect(renderLatexPreview({ ...options, source })).rejects.toThrow("vardelta");
+  const preview = await renderLatexPreview({
+    ...options,
+    source,
+    preamble: String.raw`\newcommand{\vardelta}{\delta}`,
+  });
+  expect(preview.querySelector("svg path")).not.toBeNull();
+});
+
 it.each([
   {
     source: [
@@ -45,10 +56,15 @@ it.each([
     },
   );
   try {
-    const [image, duplicate] = await Promise.all([
+    const controller = new AbortController();
+    const abandoned = renderLatexSvgImage({ ...options, source }, controller.signal);
+    const shared = Promise.all([
       renderLatexSvgImage({ ...options, source }),
       renderLatexSvgImage({ ...options, source }),
     ]);
+    controller.abort();
+    await expect(abandoned).rejects.toMatchObject({ name: "AbortError" });
+    const [image, duplicate] = await shared;
     expect(duplicate).toBe(image);
     const uriPrefix = "data:image/svg+xml;charset=utf-8,";
     expect(image.src.startsWith(uriPrefix)).toBe(true);

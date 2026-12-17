@@ -18,6 +18,8 @@ import i18next from "i18next";
 import { toast } from "sonner";
 
 type TextLatexRequest = {
+  loading: boolean;
+  exports: number;
   controller: AbortController;
   preamble: string;
   fontFamilySetting: string;
@@ -35,9 +37,73 @@ export class TextNodeRenderer {
     { source: string; hasLatex: boolean; image?: HTMLImageElement; request?: TextLatexRequest; failed?: boolean }
   >();
   private readonly unwatchLatexSettings: (() => void)[];
+  private readonly recent = new Map<TextNode, number>();
+  private sweepTimer?: number;
+
+  private release(node: TextNode) {
+    const entry = this.latexImages.get(node);
+    if (entry?.request?.exports) return;
+    this.recent.delete(node);
+    this.latexImages.delete(node);
+    entry?.request?.controller.abort();
+  }
+
+  private scheduleSweep(delay = 180) {
+    if (this.sweepTimer !== undefined) return;
+    this.sweepTimer = window.setTimeout(() => {
+      this.sweepTimer = undefined;
+      const view = this.project.renderer.getCoverWorldRectangle();
+      const now = performance.now();
+      let bytes = 0;
+      let pending = false;
+      const hidden: TextNode[] = [];
+      for (const [node, seen] of this.recent) {
+        const entry = this.latexImages.get(node);
+        if (!entry?.request || entry.failed) {
+          this.recent.delete(node);
+          continue;
+        }
+        const visible =
+          this.project.canvas.element.isConnected &&
+          view.isCollideWith(node.rectangle) &&
+          node.getFontSize() * this.project.camera.currentScale > Settings.ignoreTextNodeTextRenderLessThanFontSize;
+        if (!visible && now - seen >= 120 && !entry.request.exports && entry.request.loading) {
+          this.release(node);
+          continue;
+        }
+        if (entry.request.loading || entry.request.exports) pending = true;
+        if (!visible && !entry.request.exports) {
+          if (now - seen > 15000) {
+            this.release(node);
+            continue;
+          }
+          hidden.push(node);
+        }
+        if (entry.image) bytes += entry.image.width * entry.image.height * 4 + entry.image.src.length * 2;
+      }
+      for (const node of hidden) {
+        if (bytes <= 24 * 1024 * 1024 && this.recent.size <= 128) break;
+        const image = this.latexImages.get(node)?.image;
+        if (image) bytes -= image.width * image.height * 4 + image.src.length * 2;
+        this.release(node);
+      }
+      if (pending) this.scheduleSweep();
+      else if (this.recent.size) this.scheduleSweep(2000);
+    }, delay);
+  }
 
   constructor(private readonly project: Project) {
-    const wakeRenderer = () => this.project.renderer.requestRedraw();
+    const wakeRenderer = () => {
+      for (const node of this.recent.keys()) {
+        const entry = this.latexImages.get(node);
+        if (entry?.image && !Settings.latexMode) {
+          if (node.sizeAdjust === "manual") node.forceAdjustHeightByText();
+          else node.forceAdjustSizeByText();
+        }
+        this.release(node);
+      }
+      this.project.renderer.requestRedraw();
+    };
     this.unwatchLatexSettings = [
       Settings.watch("latexMode", wakeRenderer),
       Settings.watch("latexPreamble", wakeRenderer),
@@ -45,6 +111,8 @@ export class TextNodeRenderer {
   }
 
   dispose() {
+    window.clearTimeout(this.sweepTimer);
+    for (const node of this.recent.keys()) this.release(node);
     for (const unwatch of this.unwatchLatexSettings) unwatch();
   }
 
@@ -230,7 +298,13 @@ export class TextNodeRenderer {
     const entry = this.latexImages.get(node);
     const request = entry?.request;
     if (!entry || !request) return;
-    const image = await waitForLatex(request.pending, signal);
+    request.exports++;
+    let image: HTMLImageElement;
+    try {
+      image = await waitForLatex(request.pending, signal);
+    } finally {
+      request.exports--;
+    }
     signal.throwIfAborted();
     if (entry.request !== request || entry.source !== node.text || request.controller.signal.aborted) {
       throw new Error(i18next.t("latexEditor.exportChanged", { ns: "common" }));
@@ -258,6 +332,15 @@ export class TextNodeRenderer {
       this.latexImages.set(node, entry);
     }
     if (!entry?.hasLatex) return;
+    if (!entry.failed) {
+      const now = performance.now();
+      const last = this.recent.get(node);
+      if (last === undefined || now - last >= 120) {
+        this.recent.delete(node);
+        this.recent.set(node, now);
+        this.scheduleSweep();
+      }
+    }
 
     const fontSize = node.getFontSize();
     const fontFamilySetting = node.fontFamily || Settings.defaultFontFamily;
@@ -278,6 +361,9 @@ export class TextNodeRenderer {
       (previous.width !== width && (exporting || !this.project.controller.entityResize.isResizing(node)))
     ) {
       previous?.controller.abort();
+      window.clearTimeout(this.sweepTimer);
+      this.sweepTimer = undefined;
+      this.scheduleSweep();
       const controller = new AbortController();
       const pending = renderLatexSvgImage(
         {
@@ -293,6 +379,8 @@ export class TextNodeRenderer {
         controller.signal,
       );
       const request = {
+        loading: true,
+        exports: 0,
         controller,
         pending,
         preamble,
@@ -308,8 +396,12 @@ export class TextNodeRenderer {
       void pending.then(
         (image) => {
           if (this.latexImages.get(node) !== requestedEntry || requestedEntry.request !== request) return;
+          request.loading = false;
           requestedEntry.image = image;
-          this.project.renderer.requestRedraw();
+          this.scheduleSweep();
+          if (!this.project.renderer.isOverView(this.project.renderer.getCoverWorldRectangle(), node)) {
+            this.project.renderer.requestRedraw();
+          }
         },
         (error: unknown) => {
           if (this.latexImages.get(node) !== requestedEntry || requestedEntry.request !== request) return;

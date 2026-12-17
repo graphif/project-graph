@@ -140,8 +140,48 @@ export async function waitForLatex<T>(work: Promise<T>, signal?: AbortSignal): P
 }
 
 let snapshotQueue: Promise<unknown> = Promise.resolve();
+let mathWorker: Worker | undefined;
+let workerUnavailable = false;
+
+// Only the serial canvas queue uses this worker. Live previews never wait for it.
+async function prepareMath(options: LatexRenderOptions, fallback: BrowserRenderer): Promise<BrowserRenderer> {
+  if (workerUnavailable || typeof Worker === "undefined") return fallback;
+  const parts = options.kind === "formula" ? [{ kind: "display", source: options.source }] : splitLatex(options.source);
+  const formulas = parts.filter((part) => part.kind !== "plain").map((part) => [part.source, part.kind === "display"]);
+  if (!formulas.length) return fallback;
+  try {
+    const worker = (mathWorker ??= new Worker(new URL("./latexMath.worker.ts", import.meta.url), { type: "module" }));
+    const result = await new Promise<{ output: string[]; error?: string }>((resolve, reject) => {
+      const timeout = window.setTimeout(() => reject(new Error("MathJax worker timeout")), 15000);
+      worker.onmessage = ({ data }) => {
+        window.clearTimeout(timeout);
+        resolve(data);
+      };
+      worker.onerror = (event) => {
+        event.preventDefault();
+        window.clearTimeout(timeout);
+        reject(new Error(event.message));
+      };
+      worker.onmessageerror = (event) => {
+        window.clearTimeout(timeout);
+        reject(event);
+      };
+      worker.postMessage({ ...parsePreamble(options.preamble), preamble: options.preamble, formulas });
+    });
+    if (result.error) throw new SyntaxError(result.error);
+    let index = 0;
+    return () => result.output[index++];
+  } catch (error) {
+    if (error instanceof SyntaxError) throw error;
+    mathWorker?.terminate();
+    mathWorker = undefined;
+    workerUnavailable = true;
+    return fallback;
+  }
+}
 const snapshotCache = new Map<string, HTMLImageElement>();
 const maxCachedSnapshots = 32;
+const inFlight = new Map<string, { controller: AbortController; users: number; work: Promise<HTMLImageElement> }>();
 let mathJaxRenderer: { preamble: string; render: BrowserRenderer } | undefined;
 
 function getCachedSnapshot(key: string) {
@@ -154,10 +194,33 @@ function getCachedSnapshot(key: string) {
 }
 
 export function renderLatexPreview(options: LatexRenderOptions, signal?: AbortSignal) {
-  return renderLatex(options, (resolved, render) => createBrowserContent(resolved, render), signal);
+  return renderLatex(options, (resolved, render) => createBrowserContent(resolved, render), signal, true);
 }
 
-export function renderLatexSvgImage(options: LatexRenderOptions, signal?: AbortSignal) {
+export async function renderLatexSvgImage(options: LatexRenderOptions, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const key = JSON.stringify(options);
+  let task = inFlight.get(key);
+  if (!task) {
+    const controller = new AbortController();
+    const work = createSnapshot(options, controller.signal).finally(() => {
+      if (inFlight.get(key)?.controller === controller) inFlight.delete(key);
+    });
+    task = { controller, users: 0, work };
+    inFlight.set(key, task);
+  }
+  task.users++;
+  try {
+    return await waitForLatex(task.work, signal);
+  } finally {
+    if (--task.users === 0 && inFlight.get(key) === task) {
+      inFlight.delete(key);
+      task.controller.abort();
+    }
+  }
+}
+
+function createSnapshot(options: LatexRenderOptions, signal: AbortSignal) {
   return renderLatex(
     options,
     (resolved, render) => {
@@ -185,7 +248,9 @@ export function renderLatexSvgImage(options: LatexRenderOptions, signal?: AbortS
           }
         });
         signal?.throwIfAborted();
-        const image = await browserContentToSvgImage(createBrowserContent(resolved, render));
+        const prepared = await prepareMath(resolved, render);
+        signal.throwIfAborted();
+        const image = await browserContentToSvgImage(createBrowserContent(resolved, prepared));
         if (key.length + image.src.length <= 96 * 1024 && image.width * image.height <= 512 * 512) {
           if (snapshotCache.size === maxCachedSnapshots) {
             const oldest = snapshotCache.keys().next();
@@ -207,6 +272,7 @@ async function renderLatex<T extends HTMLElement>(
   options: LatexRenderOptions,
   display: (resolved: LatexRenderOptions, render: BrowserRenderer) => T | Promise<T>,
   signal?: AbortSignal,
+  preview = false,
 ): Promise<HTMLImageElement | T> {
   if (options.kind === "formula") {
     const formula = extractLatexSource(options.source);
@@ -229,12 +295,15 @@ async function renderLatex<T extends HTMLElement>(
       return await display(options, mathJaxRenderer.render);
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error;
+      if (!sourcePreamble.trim() && /undefined control sequence\s+\\vardelta\b/i.test(error.message)) {
+        throw new SyntaxError(String.raw`\vardelta → \delta / \Delta`, { cause: error });
+      }
       if (!/undefined control sequence|unknown environment|requires XeLaTeX/i.test(error.message)) throw error;
     }
   }
   if (signal) await new Promise((resolve) => window.setTimeout(resolve, 300));
   signal?.throwIfAborted();
-  return renderWithXeLatex(options, signal);
+  return renderWithXeLatex(options, signal, preview);
 }
 
 function parsePreamble(preamble: string) {
@@ -277,9 +346,13 @@ function parsePreamble(preamble: string) {
       };
 }
 
-async function renderWithXeLatex(options: LatexRenderOptions, signal?: AbortSignal): Promise<HTMLImageElement> {
+async function renderWithXeLatex(
+  options: LatexRenderOptions,
+  signal?: AbortSignal,
+  preview = false,
+): Promise<HTMLImageElement> {
   const { renderXeLatexSvg } = await import("@/utils/latexWasm");
-  return renderXeLatexSvg(buildLatexDocument(options), options.fontSize, options.color, signal);
+  return renderXeLatexSvg(buildLatexDocument(options), options.fontSize, options.color, signal, preview);
 }
 
 // The standalone SVG does not inherit the app's reset for inline SVG elements.
