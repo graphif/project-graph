@@ -165,6 +165,10 @@ export class Renderer {
    * 建议此函数内部的调用就像一个清单一样，全是函数（这些函数都不是export的）。
    */
   tick() {
+    if (this.project.canvas.ctx.isContextLost?.()) {
+      this.requestRedraw();
+      return;
+    }
     this.resizeWindow(this.w, this.h);
     if (this.w <= 0 || this.h <= 0) return;
     const now = performance.now();

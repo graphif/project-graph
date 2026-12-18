@@ -78,6 +78,19 @@ it("repairs a reset drawing surface at 200% DPI and fills the whole viewport", (
   expect(ctx.setTransform).toHaveBeenLastCalledWith(1.25, 0, 0, 1.25, 0, 0);
 });
 
+it("waits for context restoration without clearing or consuming the pending redraw", () => {
+  const { ctx, renderer, draw } = fixture();
+  renderer.resizeWindow(800, 600);
+  const lost = vi.fn(() => true);
+  Object.assign(ctx, { isContextLost: lost });
+  renderer.tick();
+  expect(draw).not.toHaveBeenCalled();
+  expect(ctx.clearRect).not.toHaveBeenCalled();
+  lost.mockReturnValue(false);
+  renderer.tick();
+  expect(draw).toHaveBeenCalledOnce();
+});
+
 it("restores the live viewport before PNG encoding and after a failed capture", () => {
   vi.stubGlobal("devicePixelRatio", 2);
   const { live, ctx, canvas, camera, renderer, draw } = fixture();

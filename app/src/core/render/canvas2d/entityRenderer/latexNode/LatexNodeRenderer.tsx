@@ -1,4 +1,5 @@
 import { Project, service } from "@/core/Project";
+import { Settings } from "@/core/service/Settings";
 import { Renderer } from "@/core/render/canvas2d/renderer";
 import { LatexNode } from "@/core/stage/stageObject/entity/LatexNode";
 import { Color, Vector } from "@graphif/data-structures";
@@ -33,7 +34,13 @@ export class LatexNodeRenderer {
       this.project.imageRenderer.renderImageElement(latex.image, position, latex.scale);
       return;
     }
-    void node.ensureRendered(this.getTargetColorCss(node));
+    const readable =
+      Renderer.FONT_SIZE * node.getScale() * this.project.camera.currentScale >
+      Settings.ignoreTextNodeTextRenderLessThanFontSize;
+    if (readable) {
+      node.touchRender();
+      void node.ensureRendered(this.getTargetColorCss(node));
+    }
     const worldRect = node.collisionBox.getRectangle();
     const viewLocation = this.project.renderer.transformWorld2View(worldRect.location);
     const scale = this.project.camera.currentScale;

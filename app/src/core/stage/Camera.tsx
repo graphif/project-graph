@@ -121,8 +121,13 @@ export class Camera {
 
   private tickIndex = -1;
   private hasResetOnOpen = false;
+  private lastScaleTick = 0;
+  private scaleStep = 1;
 
   tick() {
+    const now = performance.now();
+    this.scaleStep = this.lastScaleTick ? Math.min(6, Math.max(0.1, (now - this.lastScaleTick) / (1000 / 60))) : 1;
+    this.lastScaleTick = now;
     // --- 初次打开文件的时候，重制视野
     this.tickIndex++; // 从0开始
     if (this.tickIndex >= 3 && !this.hasResetOnOpen) {
@@ -281,17 +286,19 @@ export class Camera {
     // 直接手势已经设置了精确缩放值，不能再由逐帧舍入改变它。
     if (this.currentScale === this.targetScale) return 1;
     let newCurrentScale = this.currentScale;
+    const rate = 1 - Math.pow(1 - Settings.scaleExponent, this.scaleStep);
 
     if (this.currentScale < this.targetScale) {
-      newCurrentScale = Math.min(
-        this.currentScale + (this.targetScale - this.currentScale) * Settings.scaleExponent,
-        this.targetScale,
-      );
+      newCurrentScale = Math.min(this.currentScale + (this.targetScale - this.currentScale) * rate, this.targetScale);
     } else if (this.currentScale > this.targetScale) {
-      newCurrentScale = Math.max(
-        this.currentScale - (this.currentScale - this.targetScale) * Settings.scaleExponent,
-        this.targetScale,
-      );
+      newCurrentScale = Math.max(this.currentScale - (this.currentScale - this.targetScale) * rate, this.targetScale);
+    }
+    if (
+      Math.abs(newCurrentScale / this.targetScale - 1) *
+        Math.max(this.project.renderer.w || 1, this.project.renderer.h || 1) <
+      0.1
+    ) {
+      newCurrentScale = this.targetScale;
     }
     const diff = newCurrentScale / this.currentScale;
     this.currentScale = newCurrentScale;

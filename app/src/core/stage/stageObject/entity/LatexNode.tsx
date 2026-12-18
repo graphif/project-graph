@@ -62,6 +62,56 @@ export class LatexNode extends ConnectableEntity {
     pending?: Promise<void>;
   };
   private renderError?: unknown;
+  private exportUsers = 0;
+  private lastVisible = 0;
+  private releaseTimer?: number;
+
+  public touchRender() {
+    this.lastVisible = performance.now();
+    this.scheduleRelease();
+  }
+
+  private scheduleRelease() {
+    if (this.releaseTimer !== undefined) return;
+    this.releaseTimer = window.setTimeout(
+      () => {
+        this.releaseTimer = undefined;
+        const visible =
+          this.project.canvas.element.isConnected &&
+          !this.isHiddenBySectionCollapse &&
+          Renderer.FONT_SIZE * this.getScale() * this.project.camera.currentScale >
+            Settings.ignoreTextNodeTextRenderLessThanFontSize &&
+          !this.project.renderer.isOverView(this.project.renderer.getCoverWorldRectangle(), this);
+        if (
+          !visible &&
+          !this.exportUsers &&
+          (this.state === "loading" || performance.now() - this.lastVisible >= 15000)
+        ) {
+          this.releaseRender();
+        } else if (this.renderRequest) {
+          this.scheduleRelease();
+        }
+      },
+      this.state === "loading" ? 180 : 2000,
+    );
+  }
+
+  public releaseRender() {
+    if (this.exportUsers) return;
+    window.clearTimeout(this.releaseTimer);
+    this.releaseTimer = undefined;
+    const request = this.renderRequest;
+    this.renderRequest = undefined;
+    request?.controller.abort();
+    this.image = new Image();
+    this.renderError = undefined;
+    this.state = "loading";
+  }
+
+  dispose() {
+    this.exportUsers = 0;
+    this.releaseRender();
+  }
 
   /** 节点是否被选中 */
   _isSelected: boolean = false;
@@ -107,10 +157,6 @@ export class LatexNode extends ConnectableEntity {
     this.collisionBox = collisionBox;
     this.color = color;
     this.fontScaleLevel = fontScaleLevel;
-
-    // 异步渲染 LaTeX 公式，初始颜色：透明色→主题边框色，否则→用户自定义色
-    const initColor = color.a === 0 ? this.project.stageStyleManager.currentStyle.StageObjectBorder : color;
-    void this.ensureRendered(initColor.toString());
   }
 
   /**
@@ -187,6 +233,7 @@ export class LatexNode extends ConnectableEntity {
       controller: new AbortController(),
     };
     this.renderRequest = request;
+    this.scheduleRelease();
     this.renderError = undefined;
     this.state = source.trim() ? "loading" : "error";
     if (source.trim()) {
@@ -201,7 +248,12 @@ export class LatexNode extends ConnectableEntity {
     if (this.state === "error") this.renderRequest = undefined;
     const pending = this.ensureRendered(color.toString());
     const request = this.renderRequest;
-    if (pending) await waitForLatex(pending, signal);
+    this.exportUsers++;
+    try {
+      if (pending) await waitForLatex(pending, signal);
+    } finally {
+      this.exportUsers--;
+    }
     signal.throwIfAborted();
     if (request !== this.renderRequest || request?.source !== this.latexSource) {
       throw new Error(i18next.t("latexEditor.exportChanged", { ns: "common" }));
@@ -226,7 +278,7 @@ export class LatexNode extends ConnectableEntity {
         },
         controller.signal,
       );
-      if (this.renderRequest !== request) return;
+      if (this.renderRequest !== request || controller.signal.aborted) return;
       this.svgOriginalSize = new Vector(image.width, image.height);
       this.image = image;
       this.updateCollisionBoxByScale();
@@ -234,6 +286,7 @@ export class LatexNode extends ConnectableEntity {
       this.state = "success";
     } catch (error) {
       if (this.renderRequest !== request) return;
+      if (request.controller.signal.aborted) return;
       this.renderError = error;
       this.state = "error";
       toast.error(`LaTeX 渲染失败：${String(error)}`);

@@ -20,10 +20,14 @@ export class Canvas {
     const { signal } = this.eventController;
     element.tabIndex = -1;
     element.style.touchAction = "none";
+    element.addEventListener("contextlost", () => this.project.renderer.requestRedraw(), { signal });
     element.addEventListener(
       "contextrestored",
       () => {
+        this.ctx.imageSmoothingEnabled = Settings.antialiasing !== "disabled";
+        if (Settings.antialiasing !== "disabled") this.ctx.imageSmoothingQuality = Settings.antialiasing;
         this.project.renderer.requestRedraw();
+        this.project.renderer.tick();
         this.project.loop();
       },
       { signal },

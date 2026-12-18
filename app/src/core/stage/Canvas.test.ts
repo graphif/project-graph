@@ -71,11 +71,12 @@ describe("Canvas lifecycle", () => {
   it("wakes the renderer when a lost drawing context is restored", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({} as CanvasRenderingContext2D);
     const requestRedraw = vi.fn();
-    const project = { renderer: { requestRedraw }, loop: vi.fn() };
+    const project = { renderer: { requestRedraw, tick: vi.fn() }, loop: vi.fn() };
     const canvas = new Canvas(project as unknown as Project);
     canvas.element.dispatchEvent(new Event("contextrestored"));
     expect(requestRedraw).toHaveBeenCalledOnce();
     expect(project.loop).toHaveBeenCalledOnce();
+    expect(project.renderer.tick).toHaveBeenCalledOnce();
     canvas.dispose();
     canvas.element.dispatchEvent(new Event("contextrestored"));
     expect(requestRedraw).toHaveBeenCalledOnce();

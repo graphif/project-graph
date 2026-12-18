@@ -144,7 +144,11 @@ let mathWorker: Worker | undefined;
 let workerUnavailable = false;
 
 // Only the serial canvas queue uses this worker. Live previews never wait for it.
-async function prepareMath(options: LatexRenderOptions, fallback: BrowserRenderer): Promise<BrowserRenderer> {
+async function prepareMath(
+  options: LatexRenderOptions,
+  fallback: BrowserRenderer,
+  signal: AbortSignal,
+): Promise<BrowserRenderer> {
   if (workerUnavailable || typeof Worker === "undefined") return fallback;
   const parts = options.kind === "formula" ? [{ kind: "display", source: options.source }] : splitLatex(options.source);
   const formulas = parts.filter((part) => part.kind !== "plain").map((part) => [part.source, part.kind === "display"]);
@@ -152,18 +156,35 @@ async function prepareMath(options: LatexRenderOptions, fallback: BrowserRendere
   try {
     const worker = (mathWorker ??= new Worker(new URL("./latexMath.worker.ts", import.meta.url), { type: "module" }));
     const result = await new Promise<{ output: string[]; error?: string }>((resolve, reject) => {
-      const timeout = window.setTimeout(() => reject(new Error("MathJax worker timeout")), 15000);
+      const timeout = window.setTimeout(() => {
+        signal.removeEventListener("abort", abort);
+        reject(new Error("MathJax worker timeout"));
+      }, 15000);
+      const abort = () => {
+        window.clearTimeout(timeout);
+        worker.terminate();
+        if (mathWorker === worker) mathWorker = undefined;
+        reject(signal.reason);
+      };
+      signal.addEventListener("abort", abort, { once: true });
+      if (signal.aborted) {
+        abort();
+        return;
+      }
       worker.onmessage = ({ data }) => {
         window.clearTimeout(timeout);
+        signal.removeEventListener("abort", abort);
         resolve(data);
       };
       worker.onerror = (event) => {
         event.preventDefault();
         window.clearTimeout(timeout);
+        signal.removeEventListener("abort", abort);
         reject(new Error(event.message));
       };
       worker.onmessageerror = (event) => {
         window.clearTimeout(timeout);
+        signal.removeEventListener("abort", abort);
         reject(event);
       };
       worker.postMessage({ ...parsePreamble(options.preamble), preamble: options.preamble, formulas });
@@ -172,6 +193,7 @@ async function prepareMath(options: LatexRenderOptions, fallback: BrowserRendere
     let index = 0;
     return () => result.output[index++];
   } catch (error) {
+    signal.throwIfAborted();
     if (error instanceof SyntaxError) throw error;
     mathWorker?.terminate();
     mathWorker = undefined;
@@ -248,7 +270,7 @@ function createSnapshot(options: LatexRenderOptions, signal: AbortSignal) {
           }
         });
         signal?.throwIfAborted();
-        const prepared = await prepareMath(resolved, render);
+        const prepared = await prepareMath(resolved, render, signal);
         signal.throwIfAborted();
         const image = await browserContentToSvgImage(createBrowserContent(resolved, prepared));
         if (key.length + image.src.length <= 96 * 1024 && image.width * image.height <= 512 * 512) {
