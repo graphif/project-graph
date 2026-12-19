@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/textproto"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/graphif/project-graph/internal/graph"
@@ -84,9 +85,29 @@ func (m *Remote) dial(ctx context.Context, c Connection) (*transfer, error) {
 			rename: rename, remove: files.Remove, close: func() { files.Close(); client.Close(); cleanup() },
 		}, nil
 	}
-	opts := []ftp.DialOption{ftp.DialWithContext(ctx), ftp.DialWithTimeout(12 * time.Second)}
+	connections, cancel := context.WithCancel(ctx)
+	var cfg *tls.Config
+	first := true
+	dial := func(network, address string) (net.Conn, error) {
+		conn, err := (&net.Dialer{Timeout: 12 * time.Second}).DialContext(connections, network, address)
+		if err != nil {
+			return nil, err
+		}
+		context.AfterFunc(connections, func() { conn.Close() })
+		if err := conn.SetDeadline(time.Now().Add(60 * time.Second)); err != nil {
+			conn.Close()
+			return nil, err
+		}
+		control := first
+		first = false
+		if cfg != nil && (c.Implicit || !control) {
+			return tls.Client(conn, cfg), nil
+		}
+		return conn, nil
+	}
+	opts := []ftp.DialOption{ftp.DialWithContext(connections), ftp.DialWithDialFunc(dial), ftp.DialWithTimeout(12 * time.Second)}
 	if c.Scheme == "ftps" {
-		cfg := &tls.Config{ServerName: c.Host, MinVersion: tls.VersionTLS12}
+		cfg = &tls.Config{ServerName: c.Host, RootCAs: m.RootCAs, MinVersion: tls.VersionTLS12}
 		if c.Implicit {
 			opts = append(opts, ftp.DialWithTLS(cfg))
 		} else {
@@ -95,10 +116,12 @@ func (m *Remote) dial(ctx context.Context, c Connection) (*transfer, error) {
 	}
 	client, err := ftp.Dial(c.address(), opts...)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 	if err := client.Login(c.Username, secret); err != nil {
 		client.Quit()
+		cancel()
 		return nil, err
 	}
 	return &transfer{
@@ -110,7 +133,7 @@ func (m *Remote) dial(ctx context.Context, c Connection) (*transfer, error) {
 			}
 			return stream, err
 		},
-		put: client.Stor, rename: client.Rename, remove: client.Delete, close: func() { client.Quit() },
+		put: client.Stor, rename: client.Rename, remove: client.Delete, close: func() { client.Quit(); cancel() },
 	}, nil
 }
 func version(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
@@ -119,8 +142,14 @@ func (t *transfer) download(ctx context.Context, name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer src.Close()
 	data, err := io.ReadAll(io.LimitReader(r.Reader{Context: ctx, Source: src}, (1<<30)+1))
+	closeErr := src.Close()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err == nil {
+		err = closeErr
+	}
 	if len(data) > 1<<30 {
 		return nil, fmt.Errorf("远程文件过大")
 	}
@@ -139,6 +168,18 @@ func (m *Remote) Open(ctx context.Context, u r.URI) (io.ReadCloser, r.Info, erro
 		}
 		info.Version = resp.Header.Get("ETag")
 		info.Size = resp.ContentLength
+		if info.Version == "" || strings.HasPrefix(info.Version, "W/") {
+			defer resp.Body.Close()
+			data, err := io.ReadAll(io.LimitReader(resp.Body, (1<<30)+1))
+			if err != nil {
+				return nil, info, err
+			}
+			if len(data) > 1<<30 {
+				return nil, info, fmt.Errorf("远程文件过大")
+			}
+			info.Version = "sha256:" + version(data)
+			return io.NopCloser(bytes.NewReader(data)), info, nil
+		}
 		return resp.Body, info, nil
 	}
 	t, err := m.dial(ctx, c)
@@ -164,12 +205,32 @@ func (m *Remote) Write(ctx context.Context, u r.URI, data io.Reader, opt r.Optio
 	}
 	info := r.Info{URI: u, Name: m.Name(u)}
 	if c.Scheme == "webdav" || c.Scheme == "webdavs" {
-		resp, err := m.request(ctx, c, name, data, opt)
+		if strings.HasPrefix(opt.Expected, "sha256:") {
+			stream, current, err := m.Open(ctx, u)
+			if errors.Is(err, r.ErrMissing) {
+				return info, r.ErrConflict
+			}
+			if err != nil {
+				return info, err
+			}
+			if err := stream.Close(); err != nil {
+				return info, err
+			}
+			if current.Version != opt.Expected {
+				return info, r.ErrConflict
+			}
+			opt.Expected = "*"
+		}
+		h := sha256.New()
+		resp, err := m.request(ctx, c, name, io.TeeReader(data, h), opt)
 		if err != nil {
 			return info, err
 		}
 		defer resp.Body.Close()
 		info.Version = resp.Header.Get("ETag")
+		if info.Version == "" || strings.HasPrefix(info.Version, "W/") {
+			info.Version = fmt.Sprintf("sha256:%x", h.Sum(nil))
+		}
 		return info, nil
 	}
 	t, err := m.dial(ctx, c)

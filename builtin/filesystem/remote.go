@@ -2,6 +2,7 @@ package filesystem
 
 import (
 	"context"
+	"crypto/x509"
 	"fmt"
 	"io"
 	"net"
@@ -33,6 +34,7 @@ type Remote struct {
 	Connections map[string]Connection
 	Secret      func(Connection) (string, error)
 	Client      *http.Client
+	RootCAs     *x509.CertPool
 }
 
 func Password(c Connection) (string, error) {

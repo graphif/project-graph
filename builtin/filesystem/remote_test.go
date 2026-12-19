@@ -51,6 +51,11 @@ func TestSFTP(t *testing.T) {
 	}
 }
 func TestWebDAV(t *testing.T) {
+	for _, mode := range []string{"strong", "weak", "absent"} {
+		t.Run(mode, func(t *testing.T) { testWebDAV(t, mode) })
+	}
+}
+func testWebDAV(t *testing.T, mode string) {
 	var stored []byte
 	version := 0
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -60,7 +65,8 @@ func TestWebDAV(t *testing.T) {
 			return
 		}
 		if req.Method == "PUT" {
-			if req.Header.Get("If-None-Match") == "*" && version != 0 || req.Header.Get("If-Match") != "" && req.Header.Get("If-Match") != fmt.Sprintf(`"%d"`, version) {
+			match := req.Header.Get("If-Match")
+			if req.Header.Get("If-None-Match") == "*" && version != 0 || match == "*" && version == 0 || match != "" && match != "*" && match != fmt.Sprintf(`"%d"`, version) {
 				w.WriteHeader(http.StatusPreconditionFailed)
 				return
 			}
@@ -72,7 +78,12 @@ func TestWebDAV(t *testing.T) {
 			stored = b
 			version++
 		}
-		w.Header().Set("ETag", fmt.Sprintf(`"%d"`, version))
+		switch mode {
+		case "strong":
+			w.Header().Set("ETag", fmt.Sprintf(`"%d"`, version))
+		case "weak":
+			w.Header().Set("ETag", fmt.Sprintf(`W/"%d"`, version))
+		}
 		w.Write(stored)
 	}))
 	defer srv.Close()
