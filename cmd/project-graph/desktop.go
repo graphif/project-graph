@@ -40,6 +40,27 @@ func newDesktop(dir string) (*desktop, error) {
 		dir = filepath.Join(root, "Project Graph Native")
 	}
 	store := new(r.Service)
+	connections := map[string]filesystem.Connection{}
+	connectionFile, err := os.Open(filepath.Join(dir, "connections.json"))
+	if err == nil {
+		defer connectionFile.Close()
+		var list []filesystem.Connection
+		if err = json.NewDecoder(io.LimitReader(connectionFile, 1<<20)).Decode(&list); err != nil {
+			return nil, err
+		}
+		for _, c := range list {
+			if c.ID == "" || connections[c.ID].ID != "" {
+				return nil, errors.New("连接 ID 为空或重复")
+			}
+			connections[c.ID] = c
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	remote := &filesystem.Remote{Connections: connections}
+	if _, err = remote.Register(store); err != nil {
+		return nil, err
+	}
 	if _, err := filesystem.Register(store, filepath.Join(dir, "drafts")); err != nil {
 		return nil, err
 	}
