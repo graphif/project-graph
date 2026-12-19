@@ -1,16 +1,33 @@
 package main
 
 import (
+	"flag"
 	"log"
 
 	"github.com/egoist/mygo"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func main() {
+	flag.Parse()
 	mygo.App.SetName("Project Graph")
-	mygo.App.WhenReady(openWindow)
+	if *measure || *stress {
+		if *measure && *stress {
+			log.Fatal("choose either -m0 or -stress")
+		}
+		if *duration <= 0 || *rounds < 1 {
+			log.Fatal("duration and rounds must be positive")
+		}
+		run := &experiment{}
+		mygo.App.WhenReady(run.open)
+		defer func() {
+			if !run.finished {
+				log.Fatal("M0 interrupted before all samples finished")
+			}
+		}()
+	} else {
+		mygo.App.WhenReady(openWindow)
+	}
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
@@ -24,12 +41,6 @@ func openWindow() {
 		MinWidth:       760,
 		MinHeight:      480,
 		UseContentSize: true,
-		Content:        ui.View(view),
-	})
-}
-
-func view() {
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-		ui.Text("Project Graph").Style(s.FontSize(24), s.FontWeight(s.Semibold))
+		Content:        ui.View(newPreview().view),
 	})
 }
