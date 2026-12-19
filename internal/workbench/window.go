@@ -359,10 +359,16 @@ func (w *Window) Show() {
 		}
 	}
 	w.setTheme()
-	if w.Current == nil && w.Draft != nil {
-		w.report(w.New(context.Background()))
-	}
-	w.refresh()
+	w.Context.Post(func() {
+		if w.lifetime.Err() != nil {
+			return
+		}
+		if w.Current == nil && w.Draft != nil {
+			w.report(w.New(w.lifetime))
+			return
+		}
+		w.refresh()
+	})
 	ui.OnCleanup(func() {
 		w.shutdown()
 		if w.timer != nil {

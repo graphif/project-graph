@@ -128,4 +128,7 @@ Host workshop
 	}
 	_, err = again.documents.Resources.List(t.Context(), places[0].Root)
 	check(err)
+	if writes := tt.OwnedWrites(); len(writes) > 0 {
+		t.Fatalf("workbench or remote dialog wrote during render: %v", writes)
+	}
 }
