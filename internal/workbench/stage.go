@@ -13,24 +13,25 @@ import (
 )
 
 type Stage struct {
-	theme     *ui.Context
-	View      *e.View
-	Canvas    ui.Element
-	Input     *ui.TextInputElement
-	Text      *ui.Signal[string]
-	Editing   *ui.Signal[bool]
-	Error     func(error)
-	Context   func(ui.Point, string)
-	Focus     func()
-	Update    func()
-	Intercept func(string, bool) bool
-	drawing   painter
-	Stats     r.Stats
-	Draws     int
-	Generated int
-	Direct    bool
-	cache     sceneCache
-	Grid      bool
+	Display, Temporary Display
+	theme              *ui.Context
+	View               *e.View
+	Canvas             ui.Element
+	Input              *ui.TextInputElement
+	Text               *ui.Signal[string]
+	Editing            *ui.Signal[bool]
+	Error              func(error)
+	Context            func(ui.Point, string)
+	Focus              func()
+	Update             func()
+	Intercept          func(string, bool) bool
+	drawing            painter
+	Stats              r.Stats
+	Draws              int
+	Generated          int
+	Direct             bool
+	cache              sceneCache
+	Grid               bool
 }
 
 func NewStage(v *e.View, report func(error)) *Stage {

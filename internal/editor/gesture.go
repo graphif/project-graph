@@ -103,6 +103,7 @@ func (v *View) Press(ctx context.Context, at Point, button, clicks int, extend b
 		active, err := tool.Begin(v, world)
 		if err == nil {
 			v.Active = active
+			v.toolVersion = v.Catalog.Tools.Version()
 		}
 		return err
 	}
@@ -190,6 +191,10 @@ func (v *View) Press(ctx context.Context, at Point, button, clicks int, extend b
 func (v *View) Move(at Point) {
 	v.Cursor = at
 	if v.Active != nil {
+		if v.toolVersion != v.Catalog.Tools.Version() {
+			v.Cancel()
+			return
+		}
 		v.Active.Move(v.Camera.World(at))
 		return
 	}
@@ -281,6 +286,10 @@ func (v *View) Release(ctx context.Context, at Point) (bool, error) {
 	if v.Active != nil {
 		active := v.Active
 		v.Active = nil
+		if v.toolVersion != v.Catalog.Tools.Version() {
+			active.Cancel()
+			return false, fmt.Errorf("工具已改变")
+		}
 		if v.ReadOnly {
 			active.Cancel()
 			return false, fmt.Errorf("文档已变为只读")

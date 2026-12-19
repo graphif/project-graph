@@ -56,11 +56,31 @@ func (w *Window) observe(tab *Tab) p.Release {
 	return stop
 }
 
+func (w *Window) filters() ([]mygo.FileFilter, string) {
+	var filters []mygo.FileFilter
+	var ext string
+	for _, id := range w.Documents.Formats.IDs() {
+		codec, ok := w.Documents.Formats.Get(id)
+		if !ok || codec.Extension == "" {
+			continue
+		}
+		filters = append(filters, mygo.FileFilter{Name: codec.Name, Extensions: []string{codec.Extension}})
+		if id == w.Documents.Default {
+			ext = "." + codec.Extension
+		}
+	}
+	return filters, ext
+}
 func (w *Window) Open(uri base.URI) {
+	filters, _ := w.filters()
+	if uri.Scheme() == "" && w.Setup.LocalURI == nil {
+		w.report(fmt.Errorf("请选择已注册的资源地址"))
+		return
+	}
 	go func() {
 		var err error
 		if uri.Scheme() == "" {
-			paths, e := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: w.Native, Title: "打开工程", Filters: []mygo.FileFilter{{Name: "Project Graph", Extensions: []string{"prg"}}}})
+			paths, e := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: w.Native, Title: "打开工程", Filters: filters})
 			if e != nil {
 				w.Context.Post(func() { w.report(e) })
 				return
@@ -94,6 +114,12 @@ func (w *Window) Open(uri base.URI) {
 	}()
 }
 func (w *Window) Save(tab *Tab, as bool, uri base.URI, after func()) {
+	w.writeFile(tab, as, false, uri, after)
+}
+func (w *Window) Export(tab *Tab, uri base.URI, after func()) {
+	w.writeFile(tab, true, true, uri, after)
+}
+func (w *Window) writeFile(tab *Tab, as, export bool, uri base.URI, after func()) {
 	if tab == nil {
 		return
 	}
@@ -102,12 +128,21 @@ func (w *Window) Save(tab *Tab, as bool, uri base.URI, after func()) {
 		return
 	}
 	choose := as && uri.Scheme() == ""
+	if choose && w.Setup.LocalURI == nil {
+		w.report(fmt.Errorf("请选择已注册的资源地址"))
+		return
+	}
+	filters, ext := w.filters()
+	title := "另存为"
+	if export {
+		title = "导出副本"
+	}
 	w.status.Set("正在保存…")
 	go func() {
 		var err error
 		if choose {
 			var name string
-			name, err = mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: w.Native, DefaultPath: "项目.prg", Filters: []mygo.FileFilter{{Name: "Project Graph", Extensions: []string{"prg"}}}})
+			name, err = mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: w.Native, Title: title, DefaultPath: "项目" + ext, Filters: filters})
 			if err == nil && name == "" {
 				w.Context.Post(w.refresh)
 				return
@@ -117,14 +152,16 @@ func (w *Window) Save(tab *Tab, as bool, uri base.URI, after func()) {
 			}
 		}
 		if err == nil {
-			if as {
-				err = tab.Handle.SaveAs(context.Background(), uri, w.Documents.Default, choose)
+			if export {
+				err = tab.Handle.Export(context.Background(), uri, w.Documents.FormatFor(uri), choose)
+			} else if as {
+				err = tab.Handle.SaveAs(context.Background(), uri, w.Documents.FormatFor(uri), choose)
 			} else {
 				err = tab.Handle.Save(context.Background())
 			}
 		}
 		w.Context.Post(func() {
-			if err == nil && as {
+			if err == nil && as && !export {
 				tab.Draft = false
 				for _, stage := range tab.Stages {
 					stage.View.ReadOnly = false

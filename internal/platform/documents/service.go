@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -135,7 +137,17 @@ func (s *Service) Create(ctx context.Context, u r.URI) (*Handle, error) {
 	return s.acquire(ctx, u, s.Default, true)
 }
 func (s *Service) Open(ctx context.Context, u r.URI) (*Handle, error) {
-	return s.acquire(ctx, u, s.Default, false)
+	return s.acquire(ctx, u, s.FormatFor(u), false)
+}
+func (s *Service) FormatFor(u r.URI) p.ID {
+	suffix := strings.TrimPrefix(path.Ext(u.Path()), ".")
+	for _, id := range s.Formats.IDs() {
+		codec, ok := s.Formats.Get(id)
+		if ok && suffix != "" && strings.EqualFold(suffix, codec.Extension) {
+			return id
+		}
+	}
+	return s.Default
 }
 func (s *Service) OpenAs(ctx context.Context, u r.URI, format p.ID) (*Handle, error) {
 	return s.acquire(ctx, u, format, false)
@@ -298,9 +310,47 @@ func (h *Handle) SaveAs(ctx context.Context, u r.URI, format p.ID, replace bool)
 		return fmt.Errorf("无法向现有文档会话另存")
 	}
 	if b.Key == h.Binding().Key {
+		if h.Binding().Format != b.Format {
+			return fmt.Errorf("切换格式时请选择其他文件")
+		}
 		return h.persist(ctx, h.Binding(), false, false)
 	}
 	return h.persist(ctx, b, true, replace)
+}
+
+// Export writes a snapshot without changing the binding or the saved revision.
+func (h *Handle) Export(ctx context.Context, u r.URI, format p.ID, replace bool) error {
+	h.write.Lock()
+	defer h.write.Unlock()
+	if h.closed {
+		return fmt.Errorf("文档已关闭")
+	}
+	s := h.service
+	b, provider, err := s.identify(u, format)
+	if err != nil {
+		return err
+	}
+	if provider != nil {
+		return fmt.Errorf("请选择文件目标")
+	}
+	other, release, err := s.reserve(ctx, b.Key)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if other != nil {
+		return r.ErrConflict
+	}
+	codec, ok := s.Formats.Get(b.Format)
+	if !ok || codec.Format == nil {
+		return fmt.Errorf("导出格式不可用")
+	}
+	var data bytes.Buffer
+	if err := codec.Format.Encode(ctx, h.Document.Snapshot(), &data); err != nil {
+		return err
+	}
+	_, err = s.Resources.Write(ctx, b.URI, &data, r.Options{CreateOnly: !replace, ContentType: codec.MediaType})
+	return err
 }
 func (h *Handle) persist(ctx context.Context, b Binding, rebind, replace bool) error {
 	s := h.service

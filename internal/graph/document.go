@@ -135,6 +135,11 @@ func (d *Document) File(name string) []byte {
 	defer d.mu.RUnlock()
 	return slices.Clone(d.files[name])
 }
+func (d *Document) Metadata(name string) []byte {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return slices.Clone(d.manifest[name])
+}
 func (d *Document) FileRevision() uint64 {
 	d.mu.RLock()
 	defer d.mu.RUnlock()

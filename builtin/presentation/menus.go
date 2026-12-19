@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/graphif/project-graph/internal/base"
 	p "github.com/graphif/project-graph/internal/platform"
 	w "github.com/graphif/project-graph/internal/workbench"
@@ -12,6 +13,38 @@ import (
 
 func RegisterWorkbench(win *w.Window) (p.Release, error) {
 	var group p.Group
+	for _, entry := range []struct {
+		id    p.ID
+		theme w.Theme
+	}{
+		{"prg:theme.system", w.Theme{Title: "跟随系统"}},
+		{"prg:theme.light", w.Theme{Title: "浅色", Value: ui.LightTheme()}},
+		{"prg:theme.dark", w.Theme{Title: "深色", Value: ui.DarkTheme()}},
+	} {
+		stop, err := win.Themes.Register("prg", entry.id, entry.theme)
+		if err != nil {
+			group.Close()
+			return nil, err
+		}
+		group.Add(stop)
+	}
+	off, on := false, true
+	for _, item := range []struct {
+		id      p.ID
+		profile w.Profile
+	}{
+		{"prg:profile.performance", w.Profile{Title: "高性能", Display: w.Display{Policy: Adaptive, Reduced: &on}}},
+		{"prg:profile.presentation", w.Profile{Title: "演示", Display: w.Display{Policy: Full, Grid: &off}}},
+		{"prg:profile.knowledge", w.Profile{Title: "知识图谱", Display: w.Display{Policy: Density}}},
+		{"prg:profile.minimal", w.Profile{Title: "极简", Display: w.Display{Grid: &off}}},
+	} {
+		stop, err := win.Profiles.Register("prg", item.id, item.profile)
+		if err != nil {
+			group.Close()
+			return nil, err
+		}
+		group.Add(stop)
+	}
 	if err := registerQuick(win, &group); err != nil {
 		group.Close()
 		return nil, err
@@ -41,6 +74,7 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		}},
 		{"prg:file.save", "保存", "save", "mod+s", func(p.Args) error { win.Save(win.Current, win.Current.Draft, base.URI{}, nil); return nil }},
 		{"prg:file.save-as", "另存为", "save-as", "mod+shift+s", func(p.Args) error { win.Save(win.Current, true, base.URI{}, nil); return nil }},
+		{"prg:file.export", "导出副本", "save-as", "", func(p.Args) error { win.Export(win.Current, base.URI{}, nil); return nil }},
 		{"prg:file.location", "打开或另存到 URI", "link", "", func(p.Args) error { win.Location(); return nil }},
 		{"prg:workbench.settings", "设置", "settings", "", func(p.Args) error { win.Settings(); return nil }},
 		{"prg:workbench.create", "选择创建类型", "plus", "", func(p.Args) error { return win.ChooseObject("prg:object.create") }},
@@ -148,7 +182,7 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		title, icon string
 		items       []p.ID
 	}{
-		{"prg:menu.file", "文件", "file", []p.ID{"prg:file.new", "prg:file.open", "prg:file.save", "prg:file.save-as", "prg:file.location", "prg:recent"}},
+		{"prg:menu.file", "文件", "file", []p.ID{"prg:file.new", "prg:file.open", "prg:file.save", "prg:file.save-as", "prg:file.export", "prg:file.location", "prg:recent"}},
 		{"prg:menu.edit", "编辑", "pencil", []p.ID{"prg:editor.undo", "prg:editor.redo", "prg:editor.select-all", "prg:graph.node.edit", "prg:workbench.properties", "prg:graph.toggle-lock", "prg:editor.delete-selection", "prg:workbench.search"}},
 		{"prg:menu.graph", "图形", "layers", []p.ID{"prg:workbench.create", "prg:object.create", "prg:relation.create", "prg:layout.align-bottom", "prg:tree.layout-down", "prg:text.toggle-width", "prg:graph.edge.reverse", "prg:section.group", "prg:section.ungroup", "prg:section.collapse", "prg:red", "prg:blue"}},
 		{"prg:menu.view", "视图", "window", []p.ID{"prg:workbench.commands", "prg:camera.fit-selection", "prg:camera.reset", "prg:workbench.pen", "prg:workbench.split", "prg:workbench.new-window", "prg:workbench.settings"}},

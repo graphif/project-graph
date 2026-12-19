@@ -16,6 +16,7 @@ import (
 )
 
 type Options struct {
+	Profile  p.ID        `json:"profile,omitempty"`
 	Theme    string      `json:"theme"`
 	Policy   p.ID        `json:"lod"`
 	Grid     bool        `json:"grid"`
@@ -49,6 +50,9 @@ func (t *Tab) Title() string {
 }
 
 type Workspace struct {
+	Display   Display
+	Themes    p.Registry[Theme]
+	Profiles  p.Registry[Profile]
 	Editor    *e.Catalog
 	Menus     *m.Catalog
 	Documents *d.Service
@@ -140,17 +144,19 @@ func (w *Workspace) addStage(ctx context.Context, t *Tab) error {
 func (w *Workspace) apply(st *Stage) error {
 	v := st.View
 	opt := w.Options
-	if err := v.Bind(opt.Keys, time.Duration(opt.Timeout)*time.Millisecond); err != nil {
+	resolved, err := w.Effective(st)
+	if err != nil {
+		return err
+	}
+	if err := v.Bind(w.keys(opt), time.Duration(opt.Timeout)*time.Millisecond); err != nil {
 		return err
 	}
 	v.KeyboardOnly = opt.Keyboard
-	v.ReduceMotion = opt.Reduced
+	v.ReduceMotion = resolved.Reduced
 	v.Rules = opt.Rules
-	st.Grid = opt.Grid
+	st.Grid = resolved.Grid
 	c := w.Editor.Defaults
-	if opt.Policy != "" {
-		c.Policy = opt.Policy
-	}
+	c.Policy = resolved.Policy
 	v.Pipeline.Configure(c)
 	return nil
 }
@@ -161,7 +167,7 @@ func (w *Workspace) Apply(opt Options) error {
 	if err := w.Menus.Validate(opt.Menus); err != nil {
 		return err
 	}
-	if _, err := p.NewKeys(opt.Keys, time.Duration(opt.Timeout)*time.Millisecond); err != nil {
+	if _, err := p.NewKeys(w.keys(opt), time.Duration(opt.Timeout)*time.Millisecond); err != nil {
 		return err
 	}
 	w.Options = opt

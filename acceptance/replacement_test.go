@@ -53,6 +53,11 @@ func (v *vault) Write(ctx context.Context, u r.URI, data io.Reader, opts r.Optio
 }
 
 type codec struct{}
+type failedCodec struct{ codec }
+
+func (failedCodec) Encode(context.Context, g.Snapshot, io.Writer) error {
+	return errors.New("encoding failed")
+}
 
 func (codec) Encode(ctx context.Context, s g.Snapshot, out io.Writer) error {
 	return json.NewEncoder(out).Encode(s)
@@ -192,6 +197,28 @@ func TestReplacement(t *testing.T) {
 		t.Fatal("late write")
 	}
 	storage.writable = true
+	format := key("exchange")
+	stopFormat, err := docs.Formats.Register(ns, format, d.Codec{Name: "Exchange", Extension: "demo", Format: codec{}})
+	check(err)
+	_, err = docs.Formats.Register(ns, key("failed"), d.Codec{Name: "Failed", Extension: "failed", Format: failedCodec{}})
+	check(err)
+	check(h.Document.Edit(func(tx *g.Tx) error { return tx.SetFile("assets/demo", []byte("attachment")) }))
+	original := h.Binding()
+	if h.Export(ctx, addr("wrong.failed"), key("failed"), false) == nil || h.Binding() != original || !h.Document.Dirty() {
+		t.Fatal("failed export changed document")
+	}
+	copyURI := addr("snapshot.DEMO")
+	check(h.Export(ctx, copyURI, docs.FormatFor(copyURI), false))
+	copyDoc, err := docs.Open(ctx, copyURI)
+	check(err)
+	if copyDoc.Binding().Format != format || string(copyDoc.Document.File("assets/demo")) != "attachment" || h.Binding() != original || !h.Document.Dirty() {
+		t.Fatal("export changed source or missed format")
+	}
+	check(copyDoc.Close(false))
+	stopFormat()
+	if docs.FormatFor(copyURI) != docs.Default {
+		t.Fatal("format still active")
+	}
 	check(h.SaveAs(ctx, addr("copy"), docs.Default, false))
 	free()
 	check(h.Save(ctx))
@@ -206,7 +233,7 @@ func TestReplacement(t *testing.T) {
 	check(err)
 	defer free()
 	o, ok := h.Document.Get(ids[0])
-	if !ok || !c.Types.Can(o, e.Movable) || o.Properties.String("title") != "替换成功" || storage.writes != 4 {
+	if !ok || !c.Types.Can(o, e.Movable) || o.Properties.String("title") != "替换成功" || storage.writes != 5 {
 		t.Fatal(o, storage.writes)
 	}
 	check(h.Close(false))

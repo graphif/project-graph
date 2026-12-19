@@ -14,16 +14,6 @@ import (
 	m "github.com/graphif/project-graph/internal/workbench/menus"
 )
 
-func (w *Window) setTheme() {
-	switch w.Options.Theme {
-	case "浅色":
-		w.Context.SetTheme(ui.LightTheme())
-	case "深色":
-		w.Context.SetTheme(ui.DarkTheme())
-	default:
-		w.Context.SetTheme(nil)
-	}
-}
 func heading(icon, title string) {
 	ui.Row().Style(s.Align(s.Center), s.Gap(8), s.FontSize(17), s.FontWeight(s.Bold)).Children(func() { ui.Icon(m.Icon(icon)); ui.Text(title) })
 }

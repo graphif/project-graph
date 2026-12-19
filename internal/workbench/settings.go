@@ -30,7 +30,28 @@ func (w *Window) preferences(panel ui.Element) {
 		ui.Text(err.Error())
 		return
 	}
-	theme := ui.NewSignal(opt.Theme)
+	themes, themeID := []string{}, map[string]string{}
+	currentTheme := opt.Theme
+	for _, id := range w.Themes.IDs() {
+		item, _ := w.Themes.Get(id)
+		themes = append(themes, item.Title)
+		themeID[item.Title] = string(id)
+		if string(id) == opt.Theme {
+			currentTheme = item.Title
+		}
+	}
+	theme := ui.NewSignal(currentTheme)
+	profiles, profileID := []string{"自定义"}, map[string]p.ID{"自定义": ""}
+	currentProfile := "自定义"
+	for _, id := range w.Profiles.IDs() {
+		item, _ := w.Profiles.Get(id)
+		profiles = append(profiles, item.Title)
+		profileID[item.Title] = id
+		if id == opt.Profile {
+			currentProfile = item.Title
+		}
+	}
+	profile := ui.NewSignal(currentProfile)
 	policy := ui.NewSignal(string(opt.Policy))
 	grid := ui.NewSignal(opt.Grid)
 	reduced := ui.NewSignal(opt.Reduced)
@@ -49,7 +70,15 @@ func (w *Window) preferences(panel ui.Element) {
 		ui.DynamicOn(section.Get, func(n int) {
 			switch n {
 			case 0:
-				field("palette", "主题", func() { ui.Select(theme, []string{"跟随系统", "浅色", "深色"}).Label("主题选择") })
+				field("layers", "配置档", func() { ui.Select(profile, profiles).Label("当前配置档") })
+				if len(themes) > 0 {
+					field("palette", "主题", func() { ui.Select(theme, themes).Label("主题选择") })
+				}
+				if w.Current != nil {
+					if resolved, err := w.Effective(w.Current.Stage()); err == nil {
+						ui.Text(fmt.Sprintf("当前来源    LOD · %s    点阵 · %s    动画 · %s", resolved.PolicySource, resolved.GridSource, resolved.ReducedSource)).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+					}
+				}
 				var policies []string
 				for _, id := range w.Editor.Render.Policies.IDs() {
 					policies = append(policies, string(id))
@@ -223,7 +252,10 @@ func (w *Window) preferences(panel ui.Element) {
 				return
 			}
 			opt.Timeout = n
-			opt.Theme = theme.Peek()
+			if id, ok := themeID[theme.Peek()]; ok {
+				opt.Theme = id
+			}
+			opt.Profile = profileID[profile.Peek()]
 			opt.Policy = p.ID(policy.Peek())
 			opt.Grid = grid.Peek()
 			opt.Keyboard = keyboard.Peek()
@@ -233,7 +265,6 @@ func (w *Window) preferences(panel ui.Element) {
 				w.report(err)
 				return
 			}
-			w.setTheme()
 			if w.Setup.Persist != nil {
 				if err := w.Setup.Persist(opt); err != nil {
 					w.report(err)

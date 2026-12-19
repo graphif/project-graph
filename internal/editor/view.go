@@ -85,6 +85,7 @@ type Target struct {
 func From(in p.Invocation) *Target { return in.Target.(*Target) }
 
 type View struct {
+	closed                               bool
 	ID                                   string
 	Doc                                  *g.Document
 	Catalog                              *Catalog
@@ -103,6 +104,7 @@ type View struct {
 	Rules                                []Binding
 	Gesture                              *Gesture
 	Active                               Interaction
+	toolVersion                          uint64
 	Stroke                               []Point
 	PanVelocity                          Point
 	Animation                            *Transition
@@ -212,7 +214,7 @@ func (v *View) Invocation(source string) p.Invocation {
 	return p.Invocation{Source: source, Editor: v.ID, Document: v.Doc.ID(), Selection: ids, Scope: scope, Target: &Target{View: v}}
 }
 func (v *View) Run(ctx context.Context, in p.Invocation, actions ...p.Action) error {
-	if in.Editor != v.ID || in.Document != v.Doc.ID() {
+	if v.closed || in.Editor != v.ID || in.Document != v.Doc.ID() {
 		return fmt.Errorf("原视图已关闭")
 	}
 	if len(actions) == 0 {
@@ -271,7 +273,7 @@ func (v *View) Cancel() {
 		v.Active = nil
 	}
 }
-func (v *View) Close() { v.Cancel(); v.Pipeline.Release(); v.Changed = nil }
+func (v *View) Close() { v.closed = true; v.Cancel(); v.Pipeline.Release(); v.Changed = nil }
 func (v *View) BeginEdit(id string) error {
 	e := v.Scene.Get(id)
 	if e == nil || v.ReadOnly || !v.Catalog.Types.Can(e.Object, Editable) {

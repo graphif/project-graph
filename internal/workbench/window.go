@@ -72,6 +72,13 @@ func NewWindow(w *Workspace, setup Setup) *Window {
 	w.Observe = win.observe
 	return win
 }
+func (w *Window) Apply(opt Options) error {
+	if err := w.Workspace.Apply(opt); err != nil {
+		return err
+	}
+	w.setTheme()
+	return nil
+}
 func (w *Window) report(err error) {
 	if err != nil {
 		w.message.Set(err.Error())

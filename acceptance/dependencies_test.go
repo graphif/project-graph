@@ -5,11 +5,32 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 )
+
+func TestTransitiveImports(t *testing.T) {
+	cmd := exec.Command("go", "list", "-deps", "-tags", "mygo_nowebview", "-f", "{{.ImportPath}}", "./internal/...")
+	cmd.Dir = ".."
+	data, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("dependency traversal failed: %v %s", err, data)
+	}
+	for _, path := range strings.Fields(string(data)) {
+		local, ok := strings.CutPrefix(path, "github.com/graphif/project-graph/")
+		if !ok {
+			continue
+		}
+		root, _, _ := strings.Cut(local, "/")
+		switch root {
+		case "builtin", "extensions", "services", "cmd":
+			t.Errorf("core transitively imports %s", local)
+		}
+	}
+}
 
 func TestCoreBoundaries(t *testing.T) {
 	root := filepath.Join("..", "internal")
