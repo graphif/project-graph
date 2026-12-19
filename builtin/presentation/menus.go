@@ -141,6 +141,10 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		return nil, err
 	}
 	group.Add(stop)
+	if err := registerClipboard(win, &group); err != nil {
+		group.Close()
+		return nil, err
+	}
 	for _, id := range catalog.Commands.IDs() {
 		if id.Owner() != "prg" {
 			continue
@@ -183,7 +187,7 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		items       []p.ID
 	}{
 		{"prg:menu.file", "文件", "file", []p.ID{"prg:file.new", "prg:file.open", "prg:file.save", "prg:file.save-as", "prg:file.export", "prg:file.location", "prg:recent"}},
-		{"prg:menu.edit", "编辑", "pencil", []p.ID{"prg:editor.undo", "prg:editor.redo", "prg:editor.select-all", "prg:graph.node.edit", "prg:workbench.properties", "prg:graph.toggle-lock", "prg:editor.delete-selection", "prg:workbench.search"}},
+		{"prg:menu.edit", "编辑", "pencil", []p.ID{"prg:editor.undo", "prg:editor.redo", "prg:editor.copy", "prg:editor.paste", "prg:editor.select-all", "prg:graph.node.edit", "prg:workbench.properties", "prg:graph.toggle-lock", "prg:editor.delete-selection", "prg:workbench.search"}},
 		{"prg:menu.graph", "图形", "layers", []p.ID{"prg:workbench.create", "prg:object.create", "prg:relation.create", "prg:layout.align-bottom", "prg:tree.layout-down", "prg:text.toggle-width", "prg:graph.edge.reverse", "prg:section.group", "prg:section.ungroup", "prg:section.collapse", "prg:red", "prg:blue"}},
 		{"prg:menu.view", "视图", "window", []p.ID{"prg:workbench.commands", "prg:camera.fit-selection", "prg:camera.reset", "prg:workbench.pen", "prg:workbench.split", "prg:workbench.new-window", "prg:workbench.settings"}},
 	} {
@@ -203,7 +207,7 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 	}
 	for id, menu := range map[p.ID]m.Definition{
 		win.Setup.Bar:   {Surface: m.Bar, Items: bar},
-		win.Setup.Popup: {Surface: m.Popup, Items: []p.ID{"prg:object.create", "prg:workbench.open-content", "prg:graph.node.edit", "prg:workbench.properties", "prg:graph.toggle-lock", "prg:layout.align-bottom", "prg:tree.layout-down", "prg:menu.graph", "prg:editor.delete-selection", "prg:camera.fit-selection"}},
+		win.Setup.Popup: {Surface: m.Popup, Items: []p.ID{"prg:object.create", "prg:workbench.open-content", "prg:graph.node.edit", "prg:workbench.properties", "prg:graph.toggle-lock", "prg:editor.copy", "prg:editor.paste", "prg:layout.align-bottom", "prg:tree.layout-down", "prg:menu.graph", "prg:editor.delete-selection", "prg:camera.fit-selection"}},
 		win.Setup.Pie:   {Surface: m.Pie, Radius: 146, Items: []p.ID{"prg:object.create", "prg:red", "prg:graph.node.edit", "prg:blue", "prg:layout.align-bottom", "prg:editor.delete-selection", "prg:editor.undo", "prg:camera.fit-selection"}},
 	} {
 		stop, err = menus.Menus.Register("prg", id, menu)

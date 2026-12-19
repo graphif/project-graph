@@ -233,6 +233,44 @@ func TestHeldPieAndContext(t *testing.T) {
 	}
 }
 
+func TestNativeClipboard(t *testing.T) {
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	app, err := newDesktop(t.TempDir())
+	check(err)
+	win, release, err := app.window()
+	check(err)
+	defer release()
+	tt := ui.NewTester(win.Show, 980, 640)
+	defer tt.Close()
+	v := win.Current.Stage().View
+	var ids []string
+	for _, title := range []string{"甲", "乙"} {
+		v.Cursor.X += 120
+		check(v.Execute(t.Context(), "palette", p.Action{Command: "prg:object.create", Args: p.Args{"text": title}}))
+		ids = append(ids, v.Selected()[0])
+	}
+	v.Select(ids...)
+	check(v.Execute(t.Context(), "palette", p.Action{Command: "prg:relation.create"}))
+	check(v.Execute(t.Context(), "palette", p.Action{Command: "prg:section.group"}))
+	check(v.Execute(t.Context(), "keyboard", p.Action{Command: "prg:editor.copy"}))
+	check(win.New(t.Context()))
+	tt.Frame()
+	v = win.Current.Stage().View
+	check(v.Execute(t.Context(), "keyboard", p.Action{Command: "prg:editor.paste"}))
+	items := v.Doc.Snapshot().Objects
+	if len(items) != 4 || items[0].ID == ids[0] || items[0].Parent != items[3].ID || len(items[2].Ends) != 2 {
+		t.Fatal(items)
+	}
+	if !v.Doc.History(false) || v.Doc.Len() != 0 {
+		t.Fatal("fragment undo")
+	}
+}
+
 func TestDesktop(t *testing.T) {
 	dir := t.TempDir()
 	app, err := newDesktop(dir)
