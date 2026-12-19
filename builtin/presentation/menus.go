@@ -1,0 +1,170 @@
+package presentation
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/graphif/project-graph/internal/base"
+	p "github.com/graphif/project-graph/internal/platform"
+	w "github.com/graphif/project-graph/internal/workbench"
+	m "github.com/graphif/project-graph/internal/workbench/menus"
+)
+
+func RegisterWorkbench(win *w.Window) (p.Release, error) {
+	var group p.Group
+	catalog := win.Editor
+	menus := win.Menus
+	win.Setup.Bar = "prg:menu.bar"
+	win.Setup.Popup = "prg:menu.context"
+	win.Setup.Pie = "prg:menu.pie"
+	for _, item := range []struct {
+		id               p.ID
+		title, icon, key string
+		run              func(p.Args) error
+	}{
+		{"prg:file.new", "新建工程", "plus", "mod+n", func(p.Args) error { return win.New(context.Background()) }},
+		{"prg:file.open", "打开工程", "open", "mod+o", func(a p.Args) error {
+			var u base.URI
+			if a["uri"] != "" {
+				var err error
+				u, err = base.ParseURI(a["uri"])
+				if err != nil {
+					return err
+				}
+			}
+			win.Open(u)
+			return nil
+		}},
+		{"prg:file.save", "保存", "save", "mod+s", func(p.Args) error { win.Save(win.Current, win.Current.Draft, base.URI{}, nil); return nil }},
+		{"prg:file.save-as", "另存为", "save-as", "mod+shift+s", func(p.Args) error { win.Save(win.Current, true, base.URI{}, nil); return nil }},
+		{"prg:file.location", "打开或另存到 URI", "link", "", func(p.Args) error { win.Location(); return nil }},
+		{"prg:workbench.settings", "设置", "settings", "", func(p.Args) error { win.Settings(); return nil }},
+		{"prg:workbench.commands", "命令面板", "commands", "mod+shift+p", func(p.Args) error { win.Quick("> "); return nil }},
+		{"prg:workbench.quick", "快速访问", "search", "mod+p", func(p.Args) error { win.Quick(""); return nil }},
+		{"prg:workbench.search", "查找节点", "search", "mod+f", func(p.Args) error { win.Quick("@ "); return nil }},
+		{"prg:workbench.split", "切换分屏", "split", "", func(p.Args) error { return win.Split(context.Background()) }},
+		{"prg:workbench.new-window", "新窗口", "window", "mod+shift+n", func(p.Args) error {
+			if win.Setup.NewWindow != nil {
+				win.Setup.NewWindow()
+			}
+			return nil
+		}},
+		{"prg:workbench.pen", "切换画笔", "pen", "b", func(p.Args) error {
+			v := win.Current.Stage().View
+			v.Cancel()
+			if v.Tool == "" {
+				v.Tool = "prg:tool.pen"
+			} else {
+				v.Tool = ""
+			}
+			return nil
+		}},
+	} {
+		cmd := p.Command{Title: item.title, Icon: item.icon, Run: func(_ context.Context, _ p.Invocation, args p.Args) error { return item.run(args) }}
+		if item.id == "prg:file.save" {
+			cmd.Enabled = func(s *p.Scope) bool { return s.Can("prg:document.save") }
+		}
+		stop, err := catalog.Commands.Register("prg", item.id, cmd)
+		if err != nil {
+			group.Close()
+			return nil, err
+		}
+		group.Add(stop)
+		if item.key != "" {
+			stop, err = catalog.Bindings.Register("prg", item.id, p.Binding{Key: item.key, Action: p.Action{Command: item.id}})
+			if err != nil {
+				group.Close()
+				return nil, err
+			}
+			group.Add(stop)
+		}
+	}
+	stop, err := catalog.Commands.Register("prg", "prg:menu.open", p.Command{Title: "打开饼盘", Icon: "menu", Hold: func(in p.Invocation, _ p.Args) (p.Release, error) { win.Pie("q"); return func() {}, nil }})
+	if err != nil {
+		group.Close()
+		return nil, err
+	}
+	group.Add(stop)
+	stop, err = catalog.Bindings.Register("prg", "prg:menu.open", p.Binding{Key: "q", Continuous: true, Action: p.Action{Command: "prg:menu.open"}})
+	if err != nil {
+		group.Close()
+		return nil, err
+	}
+	group.Add(stop)
+	for _, id := range catalog.Commands.IDs() {
+		if id.Owner() != "prg" {
+			continue
+		}
+		stop, err = menus.Entries.Register("prg", id, m.Entry{ID: id, Action: p.Action{Command: id}})
+		if err != nil {
+			group.Close()
+			return nil, err
+		}
+		group.Add(stop)
+	}
+	for _, entry := range []m.Entry{
+		{ID: "prg:red", Action: p.Action{Command: "prg:graph.node.set-color", Args: p.Args{"color": "#ff8888"}}, Title: "红色"},
+		{ID: "prg:blue", Action: p.Action{Command: "prg:graph.node.set-color", Args: p.Args{"color": "#8bbcff"}}, Title: "蓝色"},
+		{ID: "prg:recent", Dynamic: "prg:recent"},
+	} {
+		stop, err = menus.Entries.Register("prg", entry.ID, entry)
+		if err != nil {
+			group.Close()
+			return nil, err
+		}
+		group.Add(stop)
+	}
+	stop, err = menus.Providers.Register("prg", "prg:recent", func(ctx context.Context, in p.Invocation) ([]m.Entry, error) {
+		var out []m.Entry
+		for i, u := range win.Documents.Recent() {
+			out = append(out, m.Entry{ID: p.ID(fmt.Sprintf("prg:recent.%d", i)), Title: u.String(), Icon: "clock", Action: p.Action{Command: "prg:file.open", Args: p.Args{"uri": u.String()}}})
+		}
+		return out, nil
+	})
+	if err != nil {
+		group.Close()
+		return nil, err
+	}
+	group.Add(stop)
+	var bar []p.ID
+	for _, def := range []struct {
+		id          p.ID
+		title, icon string
+		items       []p.ID
+	}{
+		{"prg:menu.file", "文件", "file", []p.ID{"prg:file.new", "prg:file.open", "prg:file.save", "prg:file.save-as", "prg:file.location", "prg:recent"}},
+		{"prg:menu.edit", "编辑", "pencil", []p.ID{"prg:editor.undo", "prg:editor.redo", "prg:editor.select-all", "prg:graph.node.edit", "prg:editor.delete-selection", "prg:workbench.search"}},
+		{"prg:menu.graph", "图形", "layers", []p.ID{"prg:object.create", "prg:relation.create", "prg:layout.align-bottom", "prg:tree.layout-down", "prg:text.toggle-width", "prg:graph.edge.reverse", "prg:section.collapse", "prg:red", "prg:blue"}},
+		{"prg:menu.view", "视图", "window", []p.ID{"prg:workbench.commands", "prg:camera.fit-selection", "prg:camera.reset", "prg:workbench.pen", "prg:workbench.split", "prg:workbench.new-window", "prg:workbench.settings"}},
+	} {
+		stop, err = menus.Menus.Register("prg", def.id, m.Definition{Surface: m.Bar, Title: def.title, Items: def.items})
+		if err != nil {
+			group.Close()
+			return nil, err
+		}
+		group.Add(stop)
+		stop, err = menus.Entries.Register("prg", def.id, m.Entry{ID: def.id, Submenu: def.id, Title: def.title, Icon: def.icon})
+		if err != nil {
+			group.Close()
+			return nil, err
+		}
+		group.Add(stop)
+		bar = append(bar, def.id)
+	}
+	for id, menu := range map[p.ID]m.Definition{
+		win.Setup.Bar:   {Surface: m.Bar, Items: bar},
+		win.Setup.Popup: {Surface: m.Popup, Items: []p.ID{"prg:object.create", "prg:graph.node.edit", "prg:layout.align-bottom", "prg:tree.layout-down", "prg:menu.graph", "prg:editor.delete-selection", "prg:camera.fit-selection"}},
+		win.Setup.Pie:   {Surface: m.Pie, Radius: 146, Items: []p.ID{"prg:object.create", "prg:red", "prg:graph.node.edit", "prg:blue", "prg:layout.align-bottom", "prg:editor.delete-selection", "prg:editor.undo", "prg:camera.fit-selection"}},
+	} {
+		stop, err = menus.Menus.Register("prg", id, menu)
+		if err != nil {
+			group.Close()
+			return nil, err
+		}
+		group.Add(stop)
+	}
+	for _, id := range []p.ID{"prg:file.open", "prg:file.save", "prg:editor.undo", "prg:editor.redo", "prg:object.create", "prg:workbench.pen", "prg:camera.fit-selection", "prg:layout.align-bottom"} {
+		win.Setup.Toolbar = append(win.Setup.Toolbar, p.Action{Command: id})
+	}
+	return group.Close, nil
+}

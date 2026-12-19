@@ -1,0 +1,226 @@
+package workbench
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/graphif/project-graph/internal/base"
+	e "github.com/graphif/project-graph/internal/editor"
+	g "github.com/graphif/project-graph/internal/graph"
+	p "github.com/graphif/project-graph/internal/platform"
+	d "github.com/graphif/project-graph/internal/platform/documents"
+	r "github.com/graphif/project-graph/internal/platform/resources"
+	m "github.com/graphif/project-graph/internal/workbench/menus"
+)
+
+type Options struct {
+	Theme    string      `json:"theme"`
+	Policy   p.ID        `json:"lod"`
+	Grid     bool        `json:"grid"`
+	Keyboard bool        `json:"keyboard"`
+	Reduced  bool        `json:"reducedMotion"`
+	Timeout  int         `json:"timeoutMs"`
+	Keys     []p.Binding `json:"keybindings,omitempty"`
+	Rules    []e.Binding `json:"gestures,omitempty"`
+	Menus    m.Overrides `json:"menus"`
+}
+type Tab struct {
+	Handle *d.Handle
+	Stages []*Stage
+	Active int
+	Draft  bool
+	Name   string
+}
+
+func (t *Tab) Stage() *Stage { return t.Stages[t.Active] }
+func (t *Tab) Title() string {
+	title := t.Handle.Binding().Title
+	if t.Draft {
+		title = t.Name
+	}
+	if t.Handle.Document.Dirty() {
+		title += " •"
+	}
+	return title
+}
+
+type Workspace struct {
+	Editor    *e.Catalog
+	Menus     *m.Catalog
+	Documents *d.Service
+	Draft     func(string) base.URI
+	Tabs      []*Tab
+	Current   *Tab
+	Options   Options
+	Report    func(error)
+	Changed   func()
+	Attach    func(*Stage)
+	next      int
+}
+
+func (w *Workspace) New(ctx context.Context) error {
+	if w.Draft == nil {
+		return fmt.Errorf("请选择可用的草稿提供者")
+	}
+	h, err := w.Documents.Create(ctx, w.Draft(g.NewID()))
+	if err != nil {
+		return err
+	}
+	w.next++
+	return w.Add(ctx, h, true)
+}
+func (w *Workspace) Add(ctx context.Context, h *d.Handle, draft bool) error {
+	for _, tab := range w.Tabs {
+		if tab.Handle == h {
+			if err := h.Close(false); err != nil {
+				return err
+			}
+			return w.Switch(tab)
+		}
+	}
+	tab := &Tab{Handle: h, Draft: draft, Name: fmt.Sprintf("未命名 %d", w.next)}
+	if err := w.addStage(ctx, tab); err != nil {
+		h.Close(true)
+		return err
+	}
+	w.Tabs = append(w.Tabs, tab)
+	return w.Switch(tab)
+}
+func (w *Workspace) addStage(ctx context.Context, t *Tab) error {
+	caps, err := t.Handle.Capabilities(ctx)
+	if err != nil {
+		return err
+	}
+	v := e.New(w.Editor, t.Handle.Document)
+	v.ReadOnly = !caps[r.Write]
+	v.Scope = &p.Scope{Values: map[p.ID]any{"prg:resource.scheme": t.Handle.Binding().URI.Scheme()}, Capabilities: map[p.ID]bool{"prg:document.save": caps[r.Write], "prg:document.save-as": true}}
+	st := NewStage(v, w.Report)
+	if err := w.apply(st); err != nil {
+		v.Close()
+		return err
+	}
+	st.Focus = func() {
+		if w.Current == t {
+			if index := slices.Index(t.Stages, st); index >= 0 && t.Active != index {
+				t.Stage().View.Cancel()
+				t.Active = index
+				w.notify()
+			}
+		}
+	}
+	st.Update = func() {
+		for _, other := range t.Stages {
+			if other != st && other.View.Scene.Revision() != t.Handle.Document.Revision() {
+				other.View.Update()
+				other.Canvas.Repaint()
+			}
+		}
+		w.notify()
+	}
+	if w.Attach != nil {
+		w.Attach(st)
+	}
+	t.Stages = append(t.Stages, st)
+	return nil
+}
+func (w *Workspace) apply(st *Stage) error {
+	v := st.View
+	opt := w.Options
+	if err := v.Bind(opt.Keys, time.Duration(opt.Timeout)*time.Millisecond); err != nil {
+		return err
+	}
+	v.KeyboardOnly = opt.Keyboard
+	v.ReduceMotion = opt.Reduced
+	v.Rules = opt.Rules
+	st.Grid = opt.Grid
+	c := w.Editor.Defaults
+	if opt.Policy != "" {
+		c.Policy = opt.Policy
+	}
+	v.Pipeline.Configure(c)
+	return nil
+}
+func (w *Workspace) Apply(opt Options) error {
+	if opt.Timeout < 0 || opt.Timeout > 60000 {
+		return fmt.Errorf("序列等待时间须在 0 至 60000 毫秒之间")
+	}
+	if err := w.Menus.Validate(opt.Menus); err != nil {
+		return err
+	}
+	if _, err := p.NewKeys(opt.Keys, time.Duration(opt.Timeout)*time.Millisecond); err != nil {
+		return err
+	}
+	w.Options = opt
+	for _, tab := range w.Tabs {
+		for _, st := range tab.Stages {
+			if err := w.apply(st); err != nil {
+				return err
+			}
+			st.Canvas.Repaint()
+		}
+	}
+	w.notify()
+	return nil
+}
+func (w *Workspace) notify() {
+	if w.Changed != nil {
+		w.Changed()
+	}
+}
+func (w *Workspace) Switch(t *Tab) error {
+	if w.Current != nil && t != w.Current {
+		if err := w.Current.Stage().Finish(); err != nil {
+			return err
+		}
+		w.Current.Stage().View.Cancel()
+	}
+	w.Current = t
+	w.notify()
+	return nil
+}
+func (w *Workspace) Split(ctx context.Context) error {
+	t := w.Current
+	if t == nil {
+		return fmt.Errorf("请先打开文档")
+	}
+	if err := t.Stage().Finish(); err != nil {
+		return err
+	}
+	if len(t.Stages) > 1 {
+		t.Stages[1].View.Close()
+		t.Stages = t.Stages[:1]
+		t.Active = 0
+	} else if err := w.addStage(ctx, t); err != nil {
+		return err
+	}
+	w.notify()
+	return nil
+}
+func (w *Workspace) Close(t *Tab, discard bool) error {
+	i := slices.Index(w.Tabs, t)
+	if i < 0 {
+		return nil
+	}
+	if !discard {
+		if err := t.Stage().Finish(); err != nil {
+			return err
+		}
+	}
+	if err := t.Handle.Close(discard); err != nil {
+		return err
+	}
+	for _, st := range t.Stages {
+		st.View.Close()
+	}
+	w.Tabs = slices.Delete(w.Tabs, i, i+1)
+	if t == w.Current {
+		w.Current = nil
+		if len(w.Tabs) > 0 {
+			w.Current = w.Tabs[min(i, len(w.Tabs)-1)]
+		}
+	}
+	w.notify()
+	return nil
+}

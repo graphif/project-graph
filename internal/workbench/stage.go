@@ -13,19 +13,20 @@ import (
 )
 
 type Stage struct {
-	View    *e.View
-	Canvas  ui.Element
-	Input   *ui.TextInputElement
-	Text    *ui.Signal[string]
-	Editing *ui.Signal[bool]
-	Error   func(error)
-	Context func(ui.Point, string)
-	Focus   func()
-	Update  func()
-	drawing painter
-	Stats   r.Stats
-	Draws   int
-	Grid    bool
+	View      *e.View
+	Canvas    ui.Element
+	Input     *ui.TextInputElement
+	Text      *ui.Signal[string]
+	Editing   *ui.Signal[bool]
+	Error     func(error)
+	Context   func(ui.Point, string)
+	Focus     func()
+	Update    func()
+	Intercept func(string, bool) bool
+	drawing   painter
+	Stats     r.Stats
+	Draws     int
+	Grid      bool
 }
 
 func NewStage(v *e.View, report func(error)) *Stage {
@@ -194,7 +195,14 @@ func (a *Stage) key(ev ui.KeyEvent, down bool) bool {
 	if ev.Repeat {
 		return true
 	}
-	a.Refresh(a.View.Key(context.Background(), keyName(ev), down, time.Now()))
+	key := keyName(ev)
+	if a.Intercept != nil && a.Intercept(key, down) {
+		if !down {
+			a.View.Keys.Up(key)
+		}
+		return true
+	}
+	a.Refresh(a.View.Key(context.Background(), key, down, time.Now()))
 	return true
 }
 func (a *Stage) draw(p *ui.Painter, b ui.Rect) {

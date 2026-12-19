@@ -37,7 +37,7 @@ type Binding struct {
 	Gesture       string
 	Held          []string
 	Action        p.Action
-	When          p.When
+	When          p.When `json:"-"`
 	Disabled, Ask bool
 	Priority      int
 }
