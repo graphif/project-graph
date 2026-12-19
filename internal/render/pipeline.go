@@ -1,0 +1,302 @@
+package render
+
+import (
+	"fmt"
+	"math"
+
+	g "github.com/graphif/project-graph/internal/graph"
+	p "github.com/graphif/project-graph/internal/platform"
+)
+
+type Detail uint8
+
+const (
+	Density Detail = iota
+	Dot
+	Silhouette
+	Title
+	Full
+)
+
+type Metrics struct {
+	Height      float64
+	Count       int
+	Previous    Detail
+	HasPrevious bool
+	Hysteresis  float64
+}
+type Policy struct {
+	Title    string
+	Evaluate func(Object, Metrics) Detail
+}
+type Rule struct {
+	Type      ID
+	MaxHeight float64
+	Level     Detail
+}
+type Shape struct {
+	Text, Color, Stroke, Image string
+	FontSize, Radius, Width    float64
+	Circle, Arrow              bool
+	Points                     []Point
+}
+type Renderer func(Object, Detail) Shape
+type Pass struct {
+	Before, After []ID
+	Draw          func(*Frame)
+}
+type Registry struct {
+	Renderers p.Registry[Renderer]
+	Routers   p.Registry[Router]
+	Policies  p.Registry[Policy]
+	passes    p.Registry[Pass]
+	ordered   []Pass
+}
+
+func (r *Registry) sortPasses() error {
+	visited := map[ID]bool{}
+	visiting := map[ID]bool{}
+	prereqs := map[ID][]ID{}
+	ids := r.passes.IDs()
+	for _, id := range ids {
+		pass, _ := r.passes.Get(id)
+		prereqs[id] = append(prereqs[id], pass.After...)
+		for _, before := range pass.Before {
+			prereqs[before] = append(prereqs[before], id)
+		}
+	}
+	var result []Pass
+	var visit func(ID) error
+	visit = func(id ID) error {
+		pass, ok := r.passes.Get(id)
+		if !ok || visited[id] {
+			return nil
+		}
+		if visiting[id] {
+			return fmt.Errorf("绘制层依赖循环 %s", id)
+		}
+		visiting[id] = true
+		for _, dep := range prereqs[id] {
+			if err := visit(dep); err != nil {
+				return err
+			}
+		}
+		visited[id] = true
+		result = append(result, pass)
+		return nil
+	}
+	for _, id := range ids {
+		if err := visit(id); err != nil {
+			return err
+		}
+	}
+	r.ordered = result
+	return nil
+}
+func (r *Registry) RegisterPass(owner string, id ID, pass Pass) (p.Release, error) {
+	if pass.Draw == nil {
+		return nil, fmt.Errorf("绘制层 %s 缺少绘制函数", id)
+	}
+	release, err := r.passes.Register(owner, id, pass)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.sortPasses(); err != nil {
+		release()
+		return nil, err
+	}
+	return func() { release(); r.sortPasses() }, nil
+}
+
+type Config struct {
+	Policy, Router, Renderer ID
+	Overrides                map[ID]ID
+	Rules                    []Rule
+	Hysteresis               float64
+	PreserveSelection        bool
+}
+type Stats struct {
+	Nodes, Edges, Clusters int
+	Levels                 [5]int
+}
+type Item struct {
+	Object   Object
+	Shape    Shape
+	Level    Detail
+	Selected bool
+	Path     []Point
+}
+type Canvas interface {
+	Draw(Item)
+	Cluster(Point, int)
+}
+type Frame struct {
+	Scene     *Scene
+	Canvas    Canvas
+	Area      Rect
+	Scale     float64
+	Selection map[string]bool
+	Editing   string
+	Stats     Stats
+	engine    *Pipeline
+}
+type resolvedType struct {
+	renderer Renderer
+	rules    []Rule
+	known    bool
+	version  int
+}
+type cacheEntry struct {
+	item  *g.Entry
+	level Detail
+	shape Shape
+}
+type Pipeline struct {
+	Registry *Registry
+	Config   Config
+	types    map[ID]resolvedType
+	cached   map[string]cacheEntry
+	buckets  map[[2]int]int
+	visible  []*g.Entry
+	paths    []Point
+	version  [4]uint64
+	policy   Policy
+	router   Router
+}
+
+func (r *Pipeline) Configure(c Config) { r.Config = c; r.types = nil }
+func (r *Pipeline) Draw(f *Frame) {
+	reg := r.Registry
+	s := f.Scene
+	s.Sync()
+	v := [4]uint64{s.Doc.Types().Version(), reg.Renderers.Version(), reg.Policies.Version(), reg.Routers.Version()}
+	if r.types == nil || r.version != v {
+		r.version = v
+		r.types = map[ID]resolvedType{}
+		r.cached = map[string]cacheEntry{}
+		r.buckets = map[[2]int]int{}
+		r.policy, _ = reg.Policies.Get(r.Config.Policy)
+		r.router, _ = reg.Routers.Get(r.Config.Router)
+	}
+	if len(r.cached) > max(8192, 2*(s.Edges.Len()+s.Nodes.Len())) {
+		clear(r.cached)
+	}
+	f.Stats = Stats{}
+	f.engine = r
+	for _, pass := range reg.ordered {
+		pass.Draw(f)
+	}
+}
+func (r *Pipeline) resolve(s *Scene, kind ID) resolvedType {
+	if info, ok := r.types[kind]; ok {
+		return info
+	}
+	var info resolvedType
+	info.renderer, _ = r.Registry.Renderers.Get(r.Config.Overrides[kind])
+	for id := kind; id != ""; {
+		def, known := s.Doc.Types().Resolve(id)
+		if !known {
+			break
+		}
+		if id == kind {
+			info.known = true
+			info.version = def.Version
+		}
+		if info.renderer == nil {
+			info.renderer, _ = r.Registry.Renderers.Get(def.Renderer)
+		}
+		for _, rule := range r.Config.Rules {
+			if rule.Type == id {
+				info.rules = append(info.rules, rule)
+			}
+		}
+		id = def.Parent
+	}
+	if info.renderer == nil && info.known {
+		info.renderer, _ = r.Registry.Renderers.Get(r.Config.Renderer)
+	}
+	r.types[kind] = info
+	return info
+}
+func (r *Pipeline) detail(info resolvedType, o Object, m Metrics) Detail {
+	if r.policy.Evaluate == nil {
+		return Full
+	}
+	for _, rule := range info.rules {
+		if m.Height < rule.MaxHeight && rule.Level <= Full {
+			return rule.Level
+		}
+	}
+	return min(Full, r.policy.Evaluate(o, m))
+}
+func (f *Frame) Objects(edges bool, filter func(Object) bool) {
+	r := f.engine
+	r.visible = f.Scene.Query(edges, f.Area, r.visible)
+	if !edges {
+		clear(r.buckets)
+	}
+	for _, e := range r.visible {
+		o := e.Object
+		if filter != nil && !filter(o) {
+			continue
+		}
+		if edges {
+			f.Stats.Edges++
+			o.Bounds = e.Bounds
+		} else {
+			f.Stats.Nodes++
+			o.Bounds = f.Scene.Bounds(o.ID)
+		}
+		info := r.resolve(f.Scene, o.Type)
+		old, hit := r.cached[o.ID]
+		selected := f.Selection[o.ID]
+		m := Metrics{Height: o.Bounds[3] * f.Scale, Count: len(r.visible), Previous: old.level, HasPrevious: hit, Hysteresis: r.Config.Hysteresis}
+		level := r.detail(info, o, m)
+		if f.Editing == o.ID || selected && r.Config.PreserveSelection {
+			level = Full
+		}
+		f.Stats.Levels[level]++
+		if level == Density {
+			if !edges {
+				center := o.Bounds.Center()
+				size := f.Scale / 8
+				r.buckets[[2]int{int(math.Floor((center.X - f.Area[0]) * size)), int(math.Floor((center.Y - f.Area[1]) * size))}]++
+			}
+			continue
+		}
+		if !hit || old.item != e || old.level != level {
+			old = cacheEntry{item: e, level: level}
+			if info.renderer != nil && o.Version == info.version {
+				old.shape = info.renderer(e.Object, level)
+			} else {
+				old.shape = Shape{Text: string(o.Type), Color: "#fff1cf", Stroke: "#a36724", Width: 2, Radius: 8, FontSize: 16}
+			}
+			r.cached[o.ID] = old
+		}
+		item := Item{Object: o, Level: level, Shape: old.shape, Selected: selected}
+		if edges {
+			for i := 1; i < len(o.Ends); i++ {
+				r.paths = f.Scene.Route(o, i, r.router, level, r.paths[:0])
+				item.Path = r.paths
+				if len(r.paths) > 1 {
+					f.Canvas.Draw(item)
+				}
+			}
+		} else {
+			f.Canvas.Draw(item)
+		}
+	}
+	if !edges {
+		for bucket, count := range r.buckets {
+			f.Stats.Clusters++
+			f.Canvas.Cluster(Point{X: f.Area[0] + float64(bucket[0]*8+4)/f.Scale, Y: f.Area[1] + float64(bucket[1]*8+4)/f.Scale}, count)
+		}
+	}
+}
+func (r *Pipeline) Release() {
+	r.cached = nil
+	r.types = nil
+	r.buckets = nil
+	r.visible = nil
+	r.paths = nil
+}
