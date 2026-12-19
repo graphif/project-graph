@@ -1,0 +1,395 @@
+package objects
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"slices"
+	"time"
+
+	e "github.com/graphif/project-graph/internal/editor"
+	g "github.com/graphif/project-graph/internal/graph"
+	p "github.com/graphif/project-graph/internal/platform"
+)
+
+type handler func(context.Context, p.Invocation, p.Args) error
+
+func commands(c *e.Catalog, group *p.Group) error {
+	var failure error
+	register := func(id g.ID, title, icon, when string, write bool, run handler) {
+		if failure != nil {
+			return
+		}
+		if write {
+			if when != "" {
+				when = "(" + when + ") && "
+			}
+			when += "!prg:document.read-only"
+		}
+		enabled, err := p.Compile(when)
+		if err != nil {
+			failure = err
+			return
+		}
+		cmd := p.Command{Title: title, Icon: icon, Enabled: enabled, Transactional: write, Run: run}
+		release, err := c.Commands.Register("prg", id, cmd)
+		if err != nil {
+			failure = err
+			return
+		}
+		group.Add(release)
+	}
+	register("prg:object.create", "创建节点", "plus", "", true, create)
+	register("prg:relation.create", "建立连接", "link", "", true, connect)
+	register("prg:graph.node.edit", "编辑文字", "pencil", "prg:selection.count == 1 && hasCapability('prg:editable') && !prg:document.read-only", false, func(_ context.Context, in p.Invocation, _ p.Args) error {
+		return e.From(in).View.BeginEdit(in.Selection[0])
+	})
+	register("prg:editor.delete-selection", "删除选中对象", "trash", "prg:selection.count > 0", true, remove)
+	register("prg:editor.select-all", "全选", "select", "", false, func(_ context.Context, in p.Invocation, _ p.Args) error {
+		v := e.From(in).View
+		var ids []string
+		for _, o := range v.Doc.Snapshot().Objects {
+			if v.Scene.IsVisible(o) {
+				ids = append(ids, o.ID)
+			}
+		}
+		v.Select(ids...)
+		return nil
+	})
+	for _, entry := range []struct {
+		id                g.ID
+		title, icon, cond string
+		redo              bool
+	}{{"prg:editor.undo", "撤销", "undo", "prg:undo", false}, {"prg:editor.redo", "重做", "redo", "prg:redo", true}} {
+		register(entry.id, entry.title, entry.icon, entry.cond+" && !prg:document.read-only", false, func(_ context.Context, in p.Invocation, _ p.Args) error {
+			v := e.From(in).View
+			v.Cancel()
+			v.Doc.History(entry.redo)
+			return nil
+		})
+	}
+	register("prg:camera.fit-selection", "适应画布", "fit", "", false, func(_ context.Context, in p.Invocation, _ p.Args) error {
+		v := e.From(in).View
+		bounds := v.Scene.Nodes.Bounds()
+		for i, id := range in.Selection {
+			b := v.Scene.Bounds(id)
+			if i == 0 {
+				bounds = b
+			} else {
+				bounds = bounds.Union(b)
+			}
+		}
+		v.Camera.Fit(bounds, 280*time.Millisecond, time.Now())
+		return nil
+	})
+	register("prg:camera.reset", "重置视角", "center", "", false, func(_ context.Context, in p.Invocation, _ p.Args) error {
+		e.From(in).View.Camera.Set(g.Point{}, 1)
+		return nil
+	})
+	register("prg:tree.direction-up", "向上创建分支", "up", "prg:keyboard-only && prg:selection.connectable > 0", false, func(_ context.Context, in p.Invocation, _ p.Args) error { e.From(in).View.Direction = "up"; return nil })
+	register("prg:tree.layout-down", "子树向下排列", "tree", "prg:selection.connectable > 0", true, tree)
+	register("prg:layout.align-bottom", "底对齐", "align", "prg:selection.alignable >= 2", true, align)
+	register("prg:edge.endpoint-down", "端点向下", "down", "prg:selection.adjustable-edges > 0", true, each(e.Adjustable, func(o *g.Object, args p.Args) error { o.Properties.Set("endpoint", "down"); return nil }))
+	register("prg:text.toggle-width", "切换自动宽度", "width", "prg:selection.width-mode > 0", true, each(e.WidthMode, func(o *g.Object, args p.Args) error {
+		if o.Properties.Number("width", 0) > 0 {
+			delete(o.Properties, "width")
+		} else {
+			if err := o.Properties.Put("width", o.Properties.Number("fontSize", 32)*12+28); err != nil {
+				return err
+			}
+		}
+		if def, ok := c.Types.Resolve(o.Type); ok && def.Measure != nil {
+			o.Bounds = def.Measure(*o)
+		}
+		return nil
+	}))
+	register("prg:graph.node.set-color", "设置颜色", "palette", "hasCapability('prg:styleable')", true, each(e.Styleable, func(o *g.Object, args p.Args) error { o.Properties.Set("color", args["color"]); return nil }))
+	register("prg:graph.edge.reverse", "反转方向", "reverse", "prg:selection.edges > 0", true, each(e.Styleable, func(o *g.Object, args p.Args) error {
+		if len(o.Ends) == 2 {
+			slices.Reverse(o.Ends)
+		}
+		return nil
+	}))
+	register("prg:graph.edge.set-route", "更改连线路径", "route", "prg:selection.edges > 0", true, each(e.Styleable, func(o *g.Object, args p.Args) error {
+		if len(o.Ends) > 0 {
+			o.Properties.Set("route", args["route"])
+		}
+		return nil
+	}))
+	register("prg:section.collapse", "展开或折叠分组", "group", "hasCapability('prg:collapsible')", true, each("prg:collapsible", func(o *g.Object, args p.Args) error {
+		return o.Properties.Put("collapsed", !o.Properties.Flag("collapsed"))
+	}))
+	register("prg:graph.property", "修改属性", "pencil", "prg:selection.count > 0", true, each(e.Styleable, func(o *g.Object, args p.Args) error {
+		key := args["key"]
+		if key == "" {
+			return fmt.Errorf("缺少属性名")
+		}
+		if args["json"] != "" {
+			o.Properties[key] = []byte(args["json"])
+		} else {
+			o.Properties.Set(key, args["value"])
+		}
+		return nil
+	}))
+	if failure != nil {
+		return failure
+	}
+	stop, err := c.Commands.Register("prg", "prg:camera.move-up", p.Command{Title: "向上移动相机", Icon: "up", Hold: func(in p.Invocation, _ p.Args) (p.Release, error) {
+		v := e.From(in).View
+		v.PanVelocity.Y = 720
+		return func() { v.PanVelocity.Y = 0 }, nil
+	}})
+	if err != nil {
+		return err
+	}
+	group.Add(stop)
+	for i, b := range []struct {
+		key     string
+		command g.ID
+		group   string
+		hold    bool
+	}{
+		{"t t t", "prg:text.toggle-width", "", false}, {"w", "prg:camera.move-up", "", true}, {"w w", "prg:tree.direction-up", "", false},
+		{"2 2", "prg:layout.align-bottom", "down", false}, {"2 2", "prg:edge.endpoint-down", "down", false}, {"t 2 2", "prg:tree.layout-down", "", false},
+		{"mod+z", "prg:editor.undo", "", false}, {"mod+shift+z", "prg:editor.redo", "", false}, {"mod+y", "prg:editor.redo", "", false}, {"mod+a", "prg:editor.select-all", "", false},
+		{"enter", "prg:graph.node.edit", "", false}, {"delete", "prg:editor.delete-selection", "", false}, {"f", "prg:camera.fit-selection", "", false},
+	} {
+		stop, err := c.Bindings.Register("prg", g.ID(fmt.Sprintf("prg:key.%d", i)), p.Binding{Key: b.key, Action: p.Action{Command: b.command}, Continuous: b.hold, Group: b.group, Condition: "prg:editor.focus"})
+		if err != nil {
+			return err
+		}
+		group.Add(stop)
+	}
+	return nil
+}
+func each(cap g.ID, change func(*g.Object, p.Args) error) handler {
+	return func(ctx context.Context, in p.Invocation, args p.Args) error {
+		target := e.From(in)
+		for _, id := range in.Selection {
+			o, ok := target.Tx.Get(id)
+			if !ok || !target.View.Catalog.Types.Can(o, cap) {
+				continue
+			}
+			if err := change(&o, args); err != nil {
+				return err
+			}
+			target.Tx.Put(o)
+		}
+		return ctx.Err()
+	}
+}
+func created(t *e.Target, id string, edit bool) {
+	t.After = append(t.After, func() {
+		t.View.Select(id)
+		if edit {
+			t.View.BeginEdit(id)
+		}
+	})
+}
+func create(_ context.Context, in p.Invocation, args p.Args) error {
+	t := e.From(in)
+	v := t.View
+	at := v.Camera.World(v.Cursor)
+	parent := ""
+	if t.Plan != nil {
+		at = t.Plan.At
+		parent = t.Plan.Parent
+	}
+	preset := g.ID(args["preset"])
+	if preset == "" {
+		preset = "prg:create.text"
+	}
+	o, edit, err := v.Instantiate(preset, at, parent)
+	if err != nil {
+		return err
+	}
+	if value, ok := args["text"]; ok {
+		def, _ := v.Catalog.Types.Resolve(o.Type)
+		o.Properties.Set(def.TextKey, value)
+		if def.Measure != nil {
+			o.Bounds = def.Measure(o)
+		}
+		edit = false
+	}
+	if err := t.Tx.Insert(o); err != nil {
+		return err
+	}
+	created(t, o.ID, edit)
+	return nil
+}
+func connect(_ context.Context, in p.Invocation, args p.Args) error {
+	t := e.From(in)
+	v := t.View
+	plan := t.Plan
+	if plan == nil {
+		if len(in.Selection) < 2 {
+			return fmt.Errorf("请选择两个或更多可连接对象")
+		}
+		plan = &e.Plan{From: in.Selection[:len(in.Selection)-1], To: in.Selection[len(in.Selection)-1]}
+	}
+	if len(plan.From) == 0 {
+		return fmt.Errorf("缺少连接源")
+	}
+	var target g.Object
+	if plan.To == "" {
+		o, edit, err := v.Instantiate(g.ID(args["targetPreset"]), plan.At, plan.Parent)
+		if err != nil {
+			return err
+		}
+		if err := t.Tx.Insert(o); err != nil {
+			return err
+		}
+		created(t, o.ID, edit)
+		target = o
+	} else {
+		target, _ = t.Tx.Get(plan.To)
+	}
+	if !v.Catalog.Types.Can(target, e.Connectable) {
+		return fmt.Errorf("目标不可连接")
+	}
+	dest, _ := v.Catalog.Types.Resolve(target.Type)
+	preset := g.ID(args["preset"])
+	if preset == "" {
+		preset = "prg:create.line"
+	}
+	var sources []g.Object
+	for _, id := range plan.From {
+		o, ok := t.Tx.Get(id)
+		if !ok || !v.Catalog.Types.Can(o, e.Connectable) || o.ID == target.ID {
+			return fmt.Errorf("连接源不可用")
+		}
+		src, _ := v.Catalog.Types.Resolve(o.Type)
+		if src.Port != nil {
+			if _, ok := src.Port(o, target.Bounds.Center(), true); !ok {
+				return fmt.Errorf("无效输出端口")
+			}
+		}
+		if dest.Port != nil {
+			if _, ok := dest.Port(target, o.Bounds.Center(), false); !ok {
+				return fmt.Errorf("无效输入端口")
+			}
+		}
+		for _, rel := range t.Tx.Related(id) {
+			existing, _ := t.Tx.Get(rel)
+			if len(existing.Ends) > 1 && existing.Ends[0] == id && slices.Contains(existing.Ends[1:], target.ID) {
+				return fmt.Errorf("目标已连接")
+			}
+		}
+		sources = append(sources, o)
+	}
+	def, ok := v.Catalog.Presets.Get(preset)
+	if !ok {
+		return fmt.Errorf("连线预设不可用")
+	}
+	kind, ok := v.Catalog.Types.Resolve(def.Type)
+	if !ok {
+		return fmt.Errorf("关系类型不可用")
+	}
+	if kind.Connect != nil {
+		if err := kind.Connect(sources, target); err != nil {
+			return err
+		}
+	}
+	for _, src := range sources {
+		link, _, err := v.Instantiate(preset, g.Point{}, "")
+		if err != nil {
+			return err
+		}
+		link.Ends = []string{src.ID, target.ID}
+		link.Bounds = src.Bounds.Union(target.Bounds)
+		if link.Type == Multiple {
+			link.Ends = append(slices.Clone(plan.From), target.ID)
+		}
+		if err := t.Tx.Insert(link); err != nil {
+			return err
+		}
+		if link.Type == Multiple {
+			break
+		}
+	}
+	return nil
+}
+func remove(_ context.Context, in p.Invocation, _ p.Args) error {
+	t := e.From(in)
+	for _, id := range in.Selection {
+		o, ok := t.Tx.Get(id)
+		if !ok {
+			continue
+		}
+		if o.Properties.Flag("locked") {
+			return fmt.Errorf("对象已锁定")
+		}
+		for _, other := range t.Tx.Related(id) {
+			item, _ := t.Tx.Get(other)
+			if item.Parent == id {
+				item.Parent = o.Parent
+				t.Tx.Put(item)
+			} else {
+				t.Tx.Delete(other)
+			}
+		}
+		t.Tx.Delete(id)
+	}
+	t.After = append(t.After, func() { t.View.Select() })
+	return nil
+}
+func align(ctx context.Context, in p.Invocation, args p.Args) error {
+	t := e.From(in)
+	bottom := math.Inf(-1)
+	for _, id := range in.Selection {
+		o, ok := t.Tx.Get(id)
+		if ok && t.View.Catalog.Types.Can(o, e.Movable) {
+			bottom = max(bottom, o.Bounds[1]+o.Bounds[3])
+		}
+	}
+	return each(e.Movable, func(o *g.Object, _ p.Args) error { o.Bounds[1] = bottom - o.Bounds[3]; return nil })(ctx, in, args)
+}
+func tree(ctx context.Context, in p.Invocation, _ p.Args) error {
+	t := e.From(in)
+	v := t.View
+	queue := slices.Clone(in.Selection)
+	seen := map[string]bool{}
+	from, to := map[string]g.Rect{}, map[string]g.Rect{}
+	for len(queue) > 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		id := queue[0]
+		queue = queue[1:]
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		o, ok := t.Tx.Get(id)
+		if !ok || !v.Catalog.Types.Can(o, e.Connectable) {
+			continue
+		}
+		x := o.Bounds[0]
+		for _, key := range t.Tx.Related(id) {
+			edge, _ := t.Tx.Get(key)
+			if len(edge.Ends) < 2 || edge.Ends[0] != id {
+				continue
+			}
+			for _, child := range edge.Ends[1:] {
+				node, ok := t.Tx.Get(child)
+				if !ok || seen[child] || !v.Catalog.Types.Can(node, e.Movable) {
+					continue
+				}
+				from[child] = node.Bounds
+				node.Bounds[0] = x
+				node.Bounds[1] = o.Bounds[1] + o.Bounds[3] + 100
+				to[child] = node.Bounds
+				t.Tx.Put(node)
+				x += node.Bounds[2] + 72
+				queue = append(queue, child)
+			}
+		}
+	}
+	t.After = append(t.After, func() {
+		v.Direction = "down"
+		if len(from) > 0 && !v.ReduceMotion {
+			v.Animation = &e.Transition{From: from, To: to, Start: time.Now(), Duration: 320 * time.Millisecond, Revision: v.Doc.Revision()}
+		}
+	})
+	return nil
+}

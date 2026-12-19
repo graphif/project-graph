@@ -1,0 +1,74 @@
+package workbench_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/graphif/project-graph/builtin/objects"
+	"github.com/graphif/project-graph/builtin/presentation"
+	e "github.com/graphif/project-graph/internal/editor"
+	g "github.com/graphif/project-graph/internal/graph"
+	w "github.com/graphif/project-graph/internal/workbench"
+)
+
+func TestNativeStage(t *testing.T) {
+	c := new(e.Catalog)
+	unload, err := objects.Register(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unload()
+	stop, err := presentation.Register(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	v := e.New(c, g.New(&c.Types))
+	defer v.Close()
+	if err := v.Bind(nil, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	stage := w.NewStage(v, func(err error) { t.Error(err) })
+	tt := ui.NewTester(stage.Show, 900, 600)
+	defer tt.Close()
+	tt.SetScale(1.25)
+	a := ui.Point{X: 240, Y: 190}
+	tt.ClickCount(a, 2)
+	if !tt.Focused("编辑对象文字") {
+		t.Fatalf("input focus: %q %v %v", v.Editing, stage.Canvas.Bounds(), tt.Texts())
+	}
+	tt.Compose("zhong", 5)
+	if v.Text() != "" {
+		t.Fatal("preedit reached model")
+	}
+	caret, ok := tt.TextCaret()
+	box := stage.Input.Bounds()
+	if !ok || caret.X < box.X || caret.Y < box.Y || caret.Y > box.Y+box.H {
+		t.Fatal(caret, box)
+	}
+	tt.Type("中文图谱")
+	tt.Key(0, ui.KeyEnter)
+	if v.Doc.Len() != 1 || v.Doc.Snapshot().Objects[0].Properties.String("text") != "中文图谱" || !stage.Canvas.Focused() {
+		t.Fatal("commit", v.Doc.Snapshot(), stage.Canvas.Focused())
+	}
+	for range 3 {
+		tt.KeyPress(0, ui.KeyT)
+		tt.KeyRelease(0, ui.KeyT)
+	}
+	if v.Doc.Snapshot().Objects[0].Properties.Number("width", 0) == 0 {
+		t.Fatal("TTT", ui.KeyT, v.Keys.Trace)
+	}
+	b := ui.Point{X: 750, Y: 425}
+	tt.PressButton(a, 1, 1)
+	tt.MoveTo(b)
+	tt.ReleaseButton(b, 1)
+	if v.Doc.Len() != 3 || !tt.Focused("编辑对象文字") {
+		t.Fatal("right drag", v.Doc.Len(), v.Editing)
+	}
+	tt.Type("方向")
+	tt.ClickAt(a)
+	if v.Doc.Snapshot().Objects[1].Properties.String("text") != "方向" {
+		t.Fatal("blur commit")
+	}
+}

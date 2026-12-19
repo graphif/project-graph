@@ -24,6 +24,7 @@ type Scene struct {
 	updated      map[string]bool
 }
 
+func (s *Scene) Revision() uint64 { return s.revision }
 func (s *Scene) Get(id string) *g.Entry {
 	if e := s.Nodes.Get(id); e != nil {
 		return e

@@ -1,0 +1,314 @@
+package editor
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+
+	g "github.com/graphif/project-graph/internal/graph"
+	p "github.com/graphif/project-graph/internal/platform"
+	r "github.com/graphif/project-graph/internal/render"
+)
+
+const (
+	Selectable  ID = "prg:selectable"
+	Movable     ID = "prg:movable"
+	Editable    ID = "prg:editable"
+	Connectable ID = "prg:connectable"
+	Containable ID = "prg:containable"
+	Container   ID = "prg:container"
+	Resizable   ID = "prg:resizable"
+	Styleable   ID = "prg:styleable"
+	WidthMode   ID = "prg:width-mode"
+	Adjustable  ID = "prg:adjustable-ends"
+)
+
+type Preset struct {
+	Title      string
+	Type       ID
+	Properties g.Props
+	Edit       bool
+}
+type Binding struct {
+	Gesture       string
+	Held          []string
+	Action        p.Action
+	When          p.When
+	Disabled, Ask bool
+	Priority      int
+}
+type Tool struct {
+	Title, Icon string
+	Begin       func(*View, Point) (Interaction, error)
+}
+type Interaction interface {
+	Move(Point)
+	Commit(Point) error
+	Cancel()
+}
+type Layout func(context.Context, []g.Object) (map[string]Rect, error)
+type Motion func(float64) float64
+type Catalog struct {
+	Types    g.Types
+	Commands p.Commands
+	Render   r.Registry
+	Presets  p.Registry[Preset]
+	Gestures p.Registry[Binding]
+	Bindings p.Registry[p.Binding]
+	Tools    p.Registry[Tool]
+	Layouts  p.Registry[Layout]
+	Motions  p.Registry[Motion]
+	Defaults r.Config
+}
+type Target struct {
+	View  *View
+	Tx    *g.Tx
+	Plan  *Plan
+	After []func()
+}
+
+func From(in p.Invocation) *Target { return in.Target.(*Target) }
+
+type View struct {
+	ID                                   string
+	Doc                                  *g.Document
+	Catalog                              *Catalog
+	Scene                                r.Scene
+	Pipeline                             r.Pipeline
+	Camera                               Camera
+	Keys                                 *p.Keys
+	Selection                            map[string]bool
+	Editing                              string
+	ReadOnly, KeyboardOnly, ReduceMotion bool
+	Direction                            string
+	Scope                                *p.Scope
+	Cursor                               Point
+	Tool, Motion                         ID
+	Rules                                []Binding
+	Gesture                              *Gesture
+	Active                               Interaction
+	Stroke                               []Point
+	PanVelocity                          Point
+	Animation                            *Transition
+	Last                                 time.Time
+	Pending                              *Plan
+	Ask                                  func(string)
+	Changed                              func()
+}
+
+func New(c *Catalog, doc *g.Document) *View {
+	v := &View{ID: g.NewID(), Doc: doc, Catalog: c, Selection: map[string]bool{}, Direction: "right", Scene: r.Scene{Doc: doc}, Pipeline: r.Pipeline{Registry: &c.Render, Config: c.Defaults}}
+	v.Keys, _ = p.NewKeys(nil, 800*time.Millisecond)
+	v.Scene.Sync()
+	return v
+}
+func (v *View) Bind(custom []p.Binding, timeout time.Duration) error {
+	var keys []p.Binding
+	for _, id := range v.Catalog.Bindings.IDs() {
+		if k, ok := v.Catalog.Bindings.Get(id); ok {
+			keys = append(keys, k)
+		}
+	}
+	for _, k := range custom {
+		k.Priority += 10000
+		keys = append(keys, k)
+	}
+	next, err := p.NewKeys(keys, timeout)
+	if err != nil {
+		return err
+	}
+	v.Keys.Cancel()
+	v.Keys = next
+	return nil
+}
+func (v *View) Update() {
+	v.Scene.Sync()
+	if len(v.Selection) > 0 || v.Editing != "" {
+		for id := range v.Selection {
+			if v.Scene.Get(id) == nil {
+				delete(v.Selection, id)
+			}
+		}
+		if v.Scene.Get(v.Editing) == nil {
+			v.Editing = ""
+		}
+	}
+	if v.Changed != nil {
+		v.Changed()
+	}
+}
+func (v *View) Select(ids ...string) {
+	v.Keys.Clear()
+	clear(v.Selection)
+	for _, id := range ids {
+		if e := v.Scene.Get(id); e != nil && v.Catalog.Types.Can(e.Object, Selectable) {
+			v.Selection[id] = true
+		}
+	}
+}
+func (v *View) Selected() []string { return slices.Sorted(maps.Keys(v.Selection)) }
+func (v *View) Invocation(source string) p.Invocation {
+	var nodes, edges, connect, width, align, adjust int
+	var kind ID
+	caps := map[ID]bool{}
+	ids := v.Selected()
+	for i, id := range ids {
+		e := v.Scene.Get(id)
+		if e == nil {
+			continue
+		}
+		o := e.Object
+		if i == 0 {
+			kind = o.Type
+		} else if kind != o.Type {
+			kind = ""
+		}
+		if len(o.Ends) == 0 {
+			nodes++
+		} else {
+			edges++
+		}
+		if def, ok := v.Catalog.Types.Resolve(o.Type); ok {
+			for cap := range def.Caps {
+				if v.Catalog.Types.Can(o, cap) {
+					caps[cap] = true
+				}
+			}
+		}
+		if v.Catalog.Types.Can(o, Connectable) {
+			connect++
+		}
+		if v.Catalog.Types.Can(o, WidthMode) {
+			width++
+		}
+		if v.Catalog.Types.Can(o, Movable) {
+			align++
+		}
+		if v.Catalog.Types.Can(o, Adjustable) {
+			adjust++
+		}
+	}
+	scope := &p.Scope{Parent: v.Scope, Capabilities: caps, Values: map[ID]any{
+		"prg:editor.focus": v.Editing == "", "prg:input.focus": v.Editing != "", "prg:document.read-only": v.ReadOnly, "prg:keyboard-only": v.KeyboardOnly,
+		"prg:selection.count": len(ids), "prg:selection.nodes": nodes, "prg:selection.edges": edges, "prg:selection.type": string(kind), "prg:selection.width-mode": width, "prg:selection.alignable": align, "prg:selection.adjustable-edges": adjust, "prg:selection.connectable": connect,
+		"prg:tool.active": string(v.Tool), "prg:platform": runtime.GOOS, "prg:interaction.active": v.Gesture != nil,
+		"prg:undo": v.Doc.CanUndo(false), "prg:redo": v.Doc.CanUndo(true),
+	}}
+	return p.Invocation{Source: source, Editor: v.ID, Document: v.Doc.ID(), Selection: ids, Scope: scope, Target: &Target{View: v}}
+}
+func (v *View) Run(ctx context.Context, in p.Invocation, actions ...p.Action) error {
+	if in.Editor != v.ID || in.Document != v.Doc.ID() {
+		return fmt.Errorf("原视图已关闭")
+	}
+	if len(actions) == 0 {
+		return nil
+	}
+	v.Update()
+	if !slices.Equal(in.Selection, v.Selected()) {
+		return fmt.Errorf("选区已改变")
+	}
+	in.Scope = v.Invocation(in.Source).Scope
+	defer v.Update()
+	return v.Catalog.Commands.Sequence(ctx, in, actions, func(ctx context.Context, call p.Invocation, run func(p.Invocation) error) error {
+		if v.ReadOnly {
+			return fmt.Errorf("当前文档为只读")
+		}
+		target := &Target{View: v, Plan: From(call).Plan}
+		call.Target = target
+		err := v.Doc.Apply(v.Scene.Revision(), true, func(tx *g.Tx) error { target.Tx = tx; return run(call) })
+		if err != nil {
+			return err
+		}
+		v.Scene.Sync()
+		for _, after := range target.After {
+			after()
+		}
+		return nil
+	})
+}
+func (v *View) Execute(ctx context.Context, source string, actions ...p.Action) error {
+	return v.Run(ctx, v.Invocation(source), actions...)
+}
+func (v *View) Key(ctx context.Context, key string, down bool, now time.Time) error {
+	if !down {
+		v.Keys.Up(key)
+		return nil
+	}
+	if p.NormalizeKey(key) == "escape" {
+		v.Cancel()
+		return nil
+	}
+	in := v.Invocation("keyboard")
+	actions, err := v.Keys.Press(key, now, &v.Catalog.Commands, in)
+	if err != nil {
+		return err
+	}
+	return v.Run(ctx, in, actions...)
+}
+func (v *View) Cancel() {
+	v.Keys.Cancel()
+	v.Gesture = nil
+	v.Pending = nil
+	v.Animation = nil
+	v.Scene.Preview = nil
+	v.Camera.Stop()
+	if v.Active != nil {
+		v.Active.Cancel()
+		v.Active = nil
+	}
+}
+func (v *View) Close() { v.Cancel(); v.Pipeline.Release(); v.Changed = nil }
+func (v *View) BeginEdit(id string) error {
+	e := v.Scene.Get(id)
+	if e == nil || v.ReadOnly || !v.Catalog.Types.Can(e.Object, Editable) {
+		return fmt.Errorf("对象无法编辑")
+	}
+	v.Cancel()
+	v.Select(id)
+	v.Editing = id
+	return nil
+}
+func (v *View) Text() string {
+	if e := v.Scene.Get(v.Editing); e != nil {
+		def, _ := v.Catalog.Types.Resolve(e.Object.Type)
+		return e.Object.Properties.String(def.TextKey)
+	}
+	return ""
+}
+func (v *View) CommitText(text string) error {
+	if v.Editing == "" {
+		return nil
+	}
+	if v.ReadOnly {
+		return fmt.Errorf("当前文档为只读")
+	}
+	err := v.Doc.Apply(v.Scene.Revision(), true, func(tx *g.Tx) error {
+		o, ok := tx.Get(v.Editing)
+		if !ok || !v.Catalog.Types.Can(o, Editable) {
+			return fmt.Errorf("对象已失效")
+		}
+		d, _ := v.Catalog.Types.Resolve(o.Type)
+		if d.TextKey == "" {
+			return fmt.Errorf("类型缺少文字属性")
+		}
+		text = strings.ReplaceAll(text, "\r\n", "\n")
+		if o.Properties.String(d.TextKey) == text {
+			return nil
+		}
+		o.Properties.Set(d.TextKey, text)
+		if d.Measure != nil {
+			o.Bounds = d.Measure(o)
+		}
+		tx.Put(o)
+		return nil
+	})
+	if err == nil {
+		v.Editing = ""
+		v.Update()
+	}
+	return err
+}

@@ -1,0 +1,173 @@
+package objects
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"strings"
+	"unicode"
+
+	e "github.com/graphif/project-graph/internal/editor"
+	g "github.com/graphif/project-graph/internal/graph"
+	p "github.com/graphif/project-graph/internal/platform"
+)
+
+const (
+	Text     g.ID = "prg:node.text"
+	Point    g.ID = "prg:node.point"
+	Section  g.ID = "prg:section"
+	Ink      g.ID = "prg:drawing.pen"
+	Line     g.ID = "prg:edge.line"
+	Arc      g.ID = "prg:edge.arc"
+	Spline   g.ID = "prg:edge.catmull-rom"
+	Multiple g.ID = "prg:edge.multi-target"
+)
+
+func fixed(w, h float64) func(g.Object) g.Rect {
+	return func(o g.Object) g.Rect { return g.Rect{o.Bounds[0], o.Bounds[1], w, h} }
+}
+func measure(o g.Object) g.Rect {
+	font := max(6, min(512, o.Properties.Number("fontSize", 32)))
+	limit := o.Properties.Number("width", 0)
+	longest, lines := 0., 0
+	for _, line := range strings.Split(o.Properties.String("text"), "\n") {
+		size := 0.
+		for _, r := range line {
+			switch {
+			case unicode.Is(unicode.Mn, r):
+				continue
+			case r == '\t':
+				size += 2 * font
+			case r < 128:
+				size += .57 * font
+			default:
+				size += font
+			}
+		}
+		longest = max(longest, size)
+		if limit > 28 {
+			lines += max(1, int(math.Ceil(size/(limit-28))))
+		} else {
+			lines++
+		}
+	}
+	width := max(font, longest) + 28
+	if limit > 28 {
+		width = limit
+	}
+	return g.Rect{o.Bounds[0], o.Bounds[1], width, float64(lines)*font*1.35 + 28}
+}
+func port(o g.Object, at g.Point, out bool) (g.Point, bool) {
+	c := o.Bounds.Center()
+	delta := at.Sub(c)
+	ratio := max(math.Abs(delta.X)/max(1, o.Bounds[2]/2), math.Abs(delta.Y)/max(1, o.Bounds[3]/2))
+	if ratio == 0 {
+		return c, true
+	}
+	return c.Add(delta.Mul(1 / ratio)), true
+}
+func props(fields map[string]string) g.Props {
+	out := g.Props{}
+	for k, v := range fields {
+		out.Set(k, v)
+	}
+	return out
+}
+func types() []g.Type {
+	defs := []g.Type{
+		{ID: "prg:object", Version: 1, Caps: map[g.ID]bool{e.Selectable: true, e.Styleable: true, "prg:exportable": true}, Schema: map[string]string{"color": "string", "details": "string", "locked": "boolean"}, Allows: func(o g.Object, cap g.ID) bool { return cap == e.Selectable || !o.Properties.Flag("locked") }},
+		{ID: "prg:entity", Parent: "prg:object", Version: 1, Caps: map[g.ID]bool{e.Movable: true, e.Containable: true, e.Resizable: true}},
+		{ID: "prg:node", Parent: "prg:entity", Version: 1, Caps: map[g.ID]bool{e.Connectable: true, e.Editable: true}, TextKey: "text", Schema: map[string]string{"text": "string"}, Port: port, Measure: fixed(240, 140), Renderer: "prg:render.node"},
+		{ID: Text, Parent: "prg:node", Version: 1, Title: "文本节点", Caps: map[g.ID]bool{e.WidthMode: true}, Schema: map[string]string{"width": "number", "fontSize": "number"}, Defaults: g.Props{"fontSize": json.RawMessage("32")}, Measure: measure, Resize: func(o g.Object, r g.Rect) (g.Rect, error) {
+			if err := o.Properties.Put("width", max(40, r[2])); err != nil {
+				return r, err
+			}
+			o.Bounds = r
+			return measure(o), nil
+		}},
+		{ID: Point, Parent: "prg:node", Version: 1, Title: "连接点", Caps: map[g.ID]bool{e.Editable: false, e.Resizable: false}, Measure: fixed(20, 20), Hit: func(o g.Object, p g.Point) bool { return o.Bounds.Center().Sub(p).Length() <= o.Bounds[2]/2 }},
+		{ID: Section, Parent: "prg:node", Version: 1, Title: "分组", Caps: map[g.ID]bool{e.Container: true, "prg:collapsible": true}, Defaults: props(map[string]string{"text": "分组"}), Measure: fixed(520, 360), Interior: func(o g.Object, p g.Point) bool {
+			return !o.Properties.Flag("collapsed") && p.Y > o.Bounds[1]+48 && o.Bounds.Expand(-5).Contains(p)
+		}},
+		{ID: Ink, Parent: "prg:entity", Version: 1, Title: "画笔", Renderer: "prg:render.node", Schema: map[string]string{"points": "array"}},
+		{ID: "prg:association", Parent: "prg:object", Version: 1, Caps: map[g.ID]bool{e.Editable: true}, TextKey: "text", Renderer: "prg:render.edge", Schema: map[string]string{"text": "string", "route": "string", "arrow": "string", "strokeWidth": "number"}, Defaults: props(map[string]string{"route": "curve", "arrow": "end"}), Check: func(o g.Object) error {
+			if len(o.Ends) < 2 {
+				return fmt.Errorf("连线缺少端点")
+			}
+			return nil
+		}},
+		{ID: Line, Parent: "prg:association", Title: "普通连线", Version: 1, Caps: map[g.ID]bool{e.Adjustable: true}},
+		{ID: Arc, Parent: "prg:association", Title: "圆弧连线", Version: 1, Defaults: props(map[string]string{"route": "arc"})},
+		{ID: Spline, Parent: "prg:association", Title: "样条连线", Version: 1, Defaults: props(map[string]string{"route": "spline"})},
+		{ID: Multiple, Parent: "prg:association", Title: "多目标无向边", Version: 1, Defaults: props(map[string]string{"arrow": "none", "route": "line"})},
+		{ID: "prg:edge.sync", Parent: "prg:association", Title: "同步关系", Version: 1, Defaults: props(map[string]string{"route": "line", "arrow": "none"})},
+	}
+	for _, kind := range []struct {
+		id         g.ID
+		title, key string
+	}{{"prg:node.image", "图片", "asset"}, {"prg:node.media", "媒体", "asset"}, {"prg:node.svg", "SVG", "asset"}, {"prg:node.url", "网址", "url"}, {"prg:node.latex", "LaTeX", "formula"}, {"prg:node.reference", "引用块", "reference"}, {"prg:node.extension", "扩展实体", "text"}} {
+		defs = append(defs, g.Type{ID: kind.id, Parent: "prg:node", Title: kind.title, Version: 1, TextKey: kind.key, Schema: map[string]string{kind.key: "string"}, Defaults: props(map[string]string{"text": kind.title})})
+	}
+	return defs
+}
+func Register(c *e.Catalog) (p.Release, error) {
+	var group p.Group
+	defs := types()
+	stop, err := c.Types.Register("prg", defs...)
+	if err != nil {
+		return nil, err
+	}
+	group.Add(stop)
+	for _, def := range defs {
+		if def.Title == "" || def.ID == Ink {
+			continue
+		}
+		name := strings.TrimPrefix(string(def.ID), "prg:")
+		name = strings.TrimPrefix(name, "node.")
+		name = strings.TrimPrefix(name, "edge.")
+		if def.ID == Spline {
+			name = "spline"
+		}
+		release, err := c.Presets.Register("prg", g.ID("prg:create."+name), e.Preset{Type: def.ID, Title: def.Title, Edit: def.ID != Point && def.Parent != "prg:association"})
+		if err != nil {
+			group.Close()
+			return nil, err
+		}
+		group.Add(release)
+	}
+	for i, rule := range []struct{ gesture, held, preset, target string }{
+		{"primary.double.empty", "", "text", ""}, {"primary.double.empty", "backquote", "point", ""},
+		{"secondary.drag.target", "", "line", ""}, {"secondary.drag.target", "c", "spline", ""},
+		{"secondary.drag.empty", "", "line", "text"}, {"secondary.click.target", "", "arc", ""},
+	} {
+		cmd := g.ID("prg:object.create")
+		if strings.HasPrefix(rule.gesture, "secondary") {
+			cmd = "prg:relation.create"
+		}
+		a := p.Action{Command: cmd, Args: p.Args{"preset": "prg:create." + rule.preset}}
+		if rule.target != "" {
+			a.Args["targetPreset"] = "prg:create." + rule.target
+		}
+		binding := e.Binding{Gesture: rule.gesture, Action: a}
+		if rule.held != "" {
+			binding.Held = []string{rule.held}
+		}
+		release, err := c.Gestures.Register("prg", g.ID(fmt.Sprintf("prg:gesture.%d", i)), binding)
+		if err != nil {
+			group.Close()
+			return nil, err
+		}
+		group.Add(release)
+	}
+	pen, err := c.Tools.Register("prg", "prg:tool.pen", e.Tool{Title: "画笔", Icon: "pen", Begin: beginPen})
+	if err != nil {
+		group.Close()
+		return nil, err
+	}
+	group.Add(pen)
+	if err := commands(c, &group); err != nil {
+		group.Close()
+		return nil, err
+	}
+	return group.Close, nil
+}

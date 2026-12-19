@@ -1,0 +1,161 @@
+package objects_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/graphif/project-graph/builtin/objects"
+	"github.com/graphif/project-graph/builtin/presentation"
+	e "github.com/graphif/project-graph/internal/editor"
+	g "github.com/graphif/project-graph/internal/graph"
+	p "github.com/graphif/project-graph/internal/platform"
+)
+
+func newView(t *testing.T) *e.View {
+	c := new(e.Catalog)
+	for _, register := range []func(*e.Catalog) (p.Release, error){objects.Register, presentation.Register} {
+		stop, err := register(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(stop)
+	}
+	v := e.New(c, g.New(&c.Types))
+	t.Cleanup(v.Close)
+	if err := v.Bind(nil, 800*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+func TestCreateAndConnect(t *testing.T) {
+	v := newView(t)
+	ctx := t.Context()
+	now := time.Now()
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := g.Point{X: 100, Y: 80}
+	b := g.Point{X: 450, Y: 290}
+	c := g.Point{X: 900, Y: 60}
+	check(v.Press(ctx, a, 0, 2, false))
+	first := v.Editing
+	check(v.CommitText("第一项"))
+	check(v.Press(ctx, b, 0, 2, false))
+	second := v.Editing
+	check(v.CommitText("第二项"))
+	if v.Doc.Len() != 2 || first == second {
+		t.Fatal("double click")
+	}
+	check(v.Press(ctx, a, 1, 1, false))
+	v.Move(b)
+	for _, down := range []bool{true, false, true} {
+		check(v.Key(ctx, "c", down, now))
+		plan, err := v.Preview()
+		check(err)
+		if plan == nil || (plan.Action.Args["preset"] == "prg:create.spline") != down {
+			t.Fatal(plan)
+		}
+	}
+	_, err := v.Release(ctx, b)
+	check(err)
+	check(v.Key(ctx, "c", false, now))
+	if v.Doc.Snapshot().Objects[2].Type != objects.Spline {
+		t.Fatal("C")
+	}
+	check(v.Press(ctx, a, 1, 1, false))
+	v.Move(c)
+	check(v.Key(ctx, "c", true, now))
+	_, err = v.Release(ctx, c)
+	check(err)
+	if v.Doc.Len() != 5 || v.Editing == "" || v.Doc.Snapshot().Objects[4].Type != objects.Line {
+		t.Fatal("blank release")
+	}
+	check(v.CommitText(""))
+	v.Doc.History(false)
+	v.Update()
+	if v.Doc.Len() != 3 {
+		t.Fatal("atomic create")
+	}
+	v.Select(first, second)
+	check(v.Press(ctx, a, 1, 1, false))
+	v.Move(c)
+	_, err = v.Release(ctx, c)
+	check(err)
+	if v.Doc.Len() != 6 {
+		t.Fatal("multiple")
+	}
+	check(v.CommitText(""))
+	v.Select(first, second, v.Doc.Snapshot().Objects[4].ID)
+	key := func(k string) { check(v.Key(ctx, k, true, now)); check(v.Key(ctx, k, false, now)) }
+	revision := v.Doc.Revision()
+	key("2")
+	key("2")
+	s := v.Doc.Snapshot()
+	if s.Revision != revision+1 || s.Objects[0].Bounds[1] != s.Objects[1].Bounds[1] || s.Objects[4].Properties.String("endpoint") != "down" {
+		t.Fatal(s)
+	}
+	v.Doc.History(false)
+	v.Update()
+	v.Select(first)
+	v.KeyboardOnly = true
+	key("w")
+	key("w")
+	if v.Direction != "up" || v.PanVelocity.Y != 0 {
+		t.Fatal("WW")
+	}
+	check(v.Key(ctx, "w", true, now))
+	v.Cancel()
+	if v.PanVelocity.Y != 0 {
+		t.Fatal("lost focus")
+	}
+	key("t")
+	key("t")
+	key("t")
+	if v.Scene.Get(first).Object.Properties.Number("width", 0) == 0 {
+		t.Fatal("ttt")
+	}
+	key("t")
+	key("2")
+	key("2")
+	if v.Direction != "down" || v.Animation == nil {
+		t.Fatal("T22")
+	}
+	v.Cancel()
+	check(v.Press(ctx, a, 0, 1, false))
+	v.Move(c)
+	v.Cancel()
+	if v.Scene.Preview != nil {
+		t.Fatal("drag cancel")
+	}
+}
+func TestPointAndContainer(t *testing.T) {
+	v := newView(t)
+	ctx := t.Context()
+	at := g.Point{X: 800, Y: 600}
+	v.Cursor = at
+	if err := v.Execute(ctx, "palette", p.Action{Command: "prg:object.create", Args: p.Args{"preset": "prg:create.section"}}); err != nil {
+		t.Fatal(err)
+	}
+	id := v.Editing
+	if err := v.CommitText("章节"); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Key(ctx, "·", true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Press(ctx, at, 0, 2, false); err != nil {
+		t.Fatal(err)
+	}
+	point := v.Doc.Snapshot().Objects[1]
+	if point.Type != objects.Point || point.Parent != id {
+		t.Fatal(point)
+	}
+	v.ReadOnly = true
+	v.Press(ctx, g.Point{}, 0, 2, false)
+	if v.Doc.Len() != 2 {
+		t.Fatal("read-only")
+	}
+}
