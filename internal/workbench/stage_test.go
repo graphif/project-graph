@@ -47,6 +47,45 @@ func TestNativePrefixDeadline(t *testing.T) {
 	}
 }
 
+func TestWheelAfterIdle(t *testing.T) {
+	c := new(e.Catalog)
+	stop, err := objects.Register(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	stop, err = presentation.Register(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	v := e.New(c, g.New(c.Types))
+	defer v.Close()
+	stage := w.NewStage(v, func(err error) { t.Error(err) })
+	tt := ui.NewTester(stage.Show, 900, 600)
+	defer tt.Close()
+	anchor := g.Point{X: 175, Y: 120}
+	for _, dy := range []float32{-1, 1} {
+		tt.Advance(5 * time.Second)
+		world := v.Camera.World(anchor)
+		start := v.Camera.Zoom()
+		tt.Wheel(ui.Point{X: 175, Y: 120}, 0, dy, false, 0)
+		if !v.Camera.Moving() {
+			t.Fatal("wheel skipped animation", v.Camera.Zoom())
+		}
+		tt.Advance(40 * time.Millisecond)
+		middle := v.Camera.Zoom()
+		if !v.Camera.Moving() || middle == start {
+			t.Fatal("no intermediate frame", middle, start)
+		}
+		tt.Advance(time.Second)
+		end := v.Camera.Zoom()
+		if v.Camera.Moving() || (middle-start)*(end-middle) <= 0 || v.Camera.Screen(world).Sub(anchor).Length() > 1e-4 {
+			t.Fatal(start, middle, end, v.Camera.Screen(world))
+		}
+	}
+}
+
 func TestNativeStage(t *testing.T) {
 	c := new(e.Catalog)
 	unload, err := objects.Register(c)

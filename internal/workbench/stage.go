@@ -153,7 +153,12 @@ func (a *Stage) scroll(ev ui.ScrollEvent) bool {
 	if ev.Precise {
 		v.Camera.Pan(g.Point{X: -float64(dx), Y: -float64(dy)})
 	} else {
-		v.Camera.Wheel(g.Point{X: float64(ev.X), Y: float64(ev.Y)}, -float64(dy)/40, v.Last)
+		// An idle canvas has no frame clock. Start the spring on the next paint.
+		var now time.Time
+		if v.Camera.Moving() {
+			now = v.Last
+		}
+		v.Camera.Wheel(g.Point{X: float64(ev.X), Y: float64(ev.Y)}, -float64(dy)/40, now)
 	}
 	a.Canvas.Repaint()
 	return true
