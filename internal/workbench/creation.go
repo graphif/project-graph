@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -18,6 +19,36 @@ type creation struct {
 	plan                     e.Plan
 	revision, presets, types uint64
 	selection                []string
+}
+
+func gestureTitle(b e.Binding) string {
+	title := b.Gesture
+	switch b.Gesture {
+	case "primary.double.empty":
+		title = "双击空白"
+	case "secondary.drag.target":
+		title = "右拖到目标"
+	case "secondary.drag.empty":
+		title = "右拖到空白"
+	case "secondary.click.target":
+		title = "右键单击连接"
+	}
+	if len(b.Held) > 0 {
+		title += " + " + strings.Join(b.Held, "+")
+	}
+	return title
+}
+
+func (w *Window) targetPresets() []string {
+	var choices []string
+	for _, id := range w.presets(false) {
+		preset, _ := w.Editor.Presets.Get(id)
+		typ, ok := w.Editor.Types.Resolve(preset.Type)
+		if ok && typ.Caps[e.Connectable] && preset.AssetKey == "" {
+			choices = append(choices, string(id))
+		}
+	}
+	return choices
 }
 
 func (w *Window) ChooseObject(command p.ID) error {

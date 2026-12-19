@@ -49,6 +49,12 @@ type Renderer struct {
 type Preset struct {
 	ID, Title, Type string
 	Edit            bool
+	Relation        bool
+	Properties      map[string]json.RawMessage
+}
+type LayoutPlan struct {
+	Spacing   float64               `json:"spacing,omitempty"`
+	Positions map[string][2]float64 `json:"positions,omitempty"`
 }
 type Message struct {
 	Type    string          `json:"type"`

@@ -105,11 +105,14 @@ func (h *Host) attach(pkg *Package) (p.Release, error) {
 		if _, ok := c.Types.Resolve(p.ID(preset.Type)); !ok {
 			return nil, fmt.Errorf("预设类型缺失 %s", preset.Type)
 		}
-		stop, err := c.Presets.Register(m.ID, p.ID(preset.ID), e.Preset{Title: preset.Title, Type: p.ID(preset.Type), Edit: preset.Edit})
+		stop, err := c.Presets.Register(m.ID, p.ID(preset.ID), e.Preset{Title: preset.Title, Type: p.ID(preset.Type), Edit: preset.Edit, Relation: preset.Relation, Properties: preset.Properties})
 		if err != nil {
 			return nil, err
 		}
 		group.Add(stop)
+		if preset.Relation {
+			continue
+		}
 		stop, err = c.Commands.Register(m.ID, p.ID(preset.ID), p.Command{Title: preset.Title, Icon: "plus", Transactional: true, Enabled: func(s *p.Scope) bool { return s.Lookup("prg:document.read-only") != true }, Run: func(ctx context.Context, in p.Invocation, args p.Args) error {
 			t := e.From(in)
 			v := t.View
@@ -197,8 +200,15 @@ func (h *Host) attach(pkg *Package) (p.Release, error) {
 		group.Add(stop)
 	}
 	for _, panel := range m.Contributes.Panels {
-		if p.ID(panel.Command).Owner() != m.ID || len(panel.Fields) > 32 {
+		if _, ok := c.Commands.Get(p.ID(panel.Command)); !ok || p.ID(panel.Command).Owner() != m.ID || len(panel.Fields) > 32 {
 			return nil, fmt.Errorf("扩展面板无效")
+		}
+		fields := map[string]bool{}
+		for _, field := range panel.Fields {
+			if fields[field.ID] || field.ID == "" || !slices.Contains([]string{"numberInput", "textInput", "select"}, field.Type) || field.Type == "select" && !slices.Contains(field.Options, field.Value) {
+				return nil, fmt.Errorf("面板字段 %s 无效", field.ID)
+			}
+			fields[field.ID] = true
 		}
 		stop, err := h.Panels.Register(m.ID, p.ID(panel.ID), panel)
 		if err != nil {
@@ -227,10 +237,11 @@ func layout(ctx context.Context, v *e.View, ids []string, rt *Runtime, export st
 			nodes = append(nodes, o)
 		}
 	}
-	spacing, err := rt.Layout(ctx, export, map[string]any{"nodes": nodes, "selection": ids, "args": args})
+	plan, err := rt.Layout(ctx, export, map[string]any{"nodes": nodes, "children": children, "document": snap.ID, "revision": snap.Revision, "selection": ids, "args": args})
 	if err != nil {
 		return err
 	}
+	spacing := plan.Spacing
 	if raw := args["spacing"]; raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 || n > 10000 {
@@ -269,11 +280,25 @@ func layout(ctx context.Context, v *e.View, ids []string, rt *Runtime, export st
 			if args["direction"] == "向下" {
 				x, y = float64(row[level])*(300+spacing), float64(level)*(100+spacing)
 			}
+			if len(plan.Positions) > 0 {
+				pos, ok := plan.Positions[o.ID]
+				if !ok {
+					delete(from, o.ID)
+					continue
+				}
+				x, y = pos[0], pos[1]
+			}
+			if !v.Catalog.Types.Can(o, e.Movable) {
+				return fmt.Errorf("对象已不可移动")
+			}
 			o.Bounds[0] = x
 			o.Bounds[1] = y
 			row[level]++
 			to[o.ID] = o.Bounds
 			tx.Put(o)
+		}
+		if len(plan.Positions) > 0 && len(to) != len(plan.Positions) {
+			return fmt.Errorf("布局结果包含无效对象")
 		}
 		return nil
 	})

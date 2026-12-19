@@ -6,8 +6,14 @@
   "entry": "layout.wasm.hex",
   "permissions": ["graph.layout"],
   "contributes": {
-    "objectTypes": [{"id":"mindmap:topic","parent":"prg:node.text","version":1,"renderer":"mindmap:topic","schema":{"tags":"array"},"defaults":{"text":"新主题","tags":[]}}],
-    "creationPresets": [{"id":"mindmap:create.topic","type":"mindmap:topic","title":"创建思维导图主题","edit":true}],
+    "objectTypes": [
+      {"id":"mindmap:topic","parent":"prg:node.text","version":1,"renderer":"mindmap:topic","schema":{"tags":"array"},"defaults":{"text":"新主题","tags":[]}},
+      {"id":"mindmap:branch","parent":"prg:edge.line","version":1,"defaults":{"route":"curve","color":"#247057"}}
+    ],
+    "creationPresets": [
+      {"id":"mindmap:create.topic","type":"mindmap:topic","title":"创建思维导图主题","edit":true},
+      {"id":"mindmap:create.branch","type":"mindmap:branch","title":"思维导图分支","relation":true,"properties":{"arrow":"none"}}
+    ],
     "renderers": [{"id":"mindmap:topic","fill":"#cce8db","stroke":"#247057","textKey":"text","radius":28}],
     "commands": [{"id":"mindmap:layout.tree","title":"思维导图布局","export":"layout","when":"prg:selection.count > 0"}],
     "keybindings": [{"command":"mindmap:layout.tree","key":"mod+alt+l","when":"prg:editor.focus"}],

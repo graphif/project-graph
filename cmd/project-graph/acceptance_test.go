@@ -53,6 +53,35 @@ func TestExtensionWindowLifetime(t *testing.T) {
 	check(second.Close(second.Current, true))
 }
 
+func TestTargetPresetSettings(t *testing.T) {
+	app, err := newDesktop(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	win, release, err := app.window()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if err := win.Install(mindmap.Files); err != nil {
+		t.Fatal(err)
+	}
+	tt := ui.NewTester(win.Show, 1120, 780)
+	defer tt.Close()
+	for _, name := range []string{"设置", "创建", "右拖到空白", "mindmap:create.branch", "目标节点预设", "mindmap:create.topic", "应用设置"} {
+		if err := tt.Click(name); err != nil {
+			t.Fatal(name, err, tt.Texts())
+		}
+		tt.Advance(300 * time.Millisecond)
+	}
+	v := win.Current.Stage().View
+	b, ok := v.Resolve("secondary.drag.empty")
+	double, _ := v.Resolve("primary.double.empty")
+	if !ok || b.Action.Args["preset"] != "mindmap:create.branch" || b.Action.Args["targetPreset"] != "mindmap:create.topic" || double.Action.Args["preset"] != "prg:create.text" {
+		t.Fatal(b, double)
+	}
+}
+
 func TestSFTPWorkspaceLifecycle(t *testing.T) {
 	ctx := t.Context()
 	check := func(err error) {

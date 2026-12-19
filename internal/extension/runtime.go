@@ -84,32 +84,55 @@ func (r *Runtime) Invoke(ctx context.Context, export string, payload []byte) ([]
 	}
 	return append([]byte(nil), b...), nil
 }
-func (r *Runtime) Layout(ctx context.Context, export string, input any) (float64, error) {
+func (r *Runtime) Layout(ctx context.Context, export string, input any) (sdk.LayoutPlan, error) {
+	var plan sdk.LayoutPlan
 	data, err := json.Marshal(input)
 	if err != nil {
-		return 0, err
+		return plan, err
 	}
 	msg, err := json.Marshal(sdk.Message{Type: "prg:layout.request", Version: 1, Payload: data})
 	if err != nil {
-		return 0, err
+		return plan, err
 	}
 	raw, err := r.Invoke(ctx, export, msg)
 	if err != nil {
-		return 0, err
+		return plan, err
 	}
 	var response sdk.Message
 	if err := json.Unmarshal(raw, &response); err != nil {
-		return 0, err
+		return plan, err
 	}
-	if response.Type != "prg:layout.tree" || response.Version != 1 {
-		return 0, fmt.Errorf("不支持的布局响应")
+	if response.Version != 1 {
+		return plan, fmt.Errorf("不支持的布局版本")
 	}
-	var plan struct{ Spacing float64 }
 	if err := json.Unmarshal(response.Payload, &plan); err != nil {
-		return 0, err
+		return plan, err
 	}
-	if math.IsNaN(plan.Spacing) || plan.Spacing < 1 || plan.Spacing > 10000 {
-		return 0, fmt.Errorf("无效节点间距")
+	switch response.Type {
+	case "prg:layout.positions":
+		var payload struct{ Positions map[string][]*float64 }
+		if err := json.Unmarshal(response.Payload, &payload); err != nil {
+			return plan, err
+		}
+		for _, coords := range payload.Positions {
+			if len(coords) != 2 || coords[0] == nil || coords[1] == nil {
+				return plan, fmt.Errorf("请为每个目标提供两个坐标")
+			}
+		}
+		if len(plan.Positions) == 0 {
+			return plan, fmt.Errorf("布局缺少目标坐标")
+		}
+		for id, pos := range plan.Positions {
+			if id == "" || math.Abs(pos[0]) > 1e12 || math.Abs(pos[1]) > 1e12 {
+				return plan, fmt.Errorf("无效布局坐标")
+			}
+		}
+	case "prg:layout.tree":
+		if len(plan.Positions) != 0 || math.IsNaN(plan.Spacing) || plan.Spacing < 1 || plan.Spacing > 10000 {
+			return plan, fmt.Errorf("无效节点间距")
+		}
+	default:
+		return plan, fmt.Errorf("不支持的布局响应")
 	}
-	return plan.Spacing, nil
+	return plan, nil
 }

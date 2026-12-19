@@ -3,6 +3,7 @@ package workbench
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -91,10 +92,23 @@ func (w *Window) preferences(panel ui.Element) {
 			case 1:
 				for _, id := range w.Editor.Gestures.IDs() {
 					b, _ := w.Editor.Gestures.Get(id)
-					name := b.Gesture + " " + strings.Join(b.Held, "+")
+					name := gestureTitle(b)
 					idx := slices.IndexFunc(opt.Rules, func(rule e.Binding) bool { return rule.Gesture == b.Gesture && slices.Equal(rule.Held, b.Held) })
+					source := string(id.Owner())
 					if idx >= 0 {
 						b = opt.Rules[idx]
+						source = "用户"
+					}
+					args := p.Args{}
+					maps.Copy(args, b.Action.Args)
+					b.Action.Args = args
+					applyRule := func() {
+						if idx < 0 {
+							idx = len(opt.Rules)
+							opt.Rules = append(opt.Rules, b)
+						} else {
+							opt.Rules[idx] = b
+						}
 					}
 					selected := b.Action.Args["preset"]
 					if b.Disabled {
@@ -108,25 +122,23 @@ func (w *Window) preferences(panel ui.Element) {
 					for _, key := range w.presets(strings.HasPrefix(b.Gesture, "secondary.")) {
 						choices = append(choices, string(key))
 					}
-					field("plus", name, func() { ui.Select(pick, choices).Label(name) })
+					field("plus", name+" · "+source, func() { ui.Select(pick, choices).Label(name) })
 					ui.Watch(pick.Get, func(value, _ string) {
 						b.Disabled = value == "禁用"
 						b.Ask = value == "每次询问"
-						args := p.Args{}
-						for k, v := range b.Action.Args {
-							args[k] = v
-						}
 						if !b.Disabled && !b.Ask {
 							args["preset"] = value
 						}
-						b.Action.Args = args
-						if idx < 0 {
-							idx = len(opt.Rules)
-							opt.Rules = append(opt.Rules, b)
-						} else {
-							opt.Rules[idx] = b
-						}
+						applyRule()
 					})
+					if b.Gesture == "secondary.drag.empty" {
+						target := ui.NewSignal(args["targetPreset"])
+						field("plus", "空白处新建节点", func() { ui.Select(target, w.targetPresets()).Label("目标节点预设") })
+						ui.Watch(target.Get, func(value, _ string) {
+							args["targetPreset"] = value
+							applyRule()
+						})
+					}
 				}
 			case 2:
 				command := ui.NewSignal("")
