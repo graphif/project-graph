@@ -139,7 +139,7 @@ func (v *View) Update() {
 	v.Scene.Sync()
 	if len(v.Selection) > 0 || v.Editing != "" {
 		for id := range v.Selection {
-			if v.Scene.Get(id) == nil {
+			if item := v.Scene.Get(id); item == nil || !v.Scene.IsVisible(item.Object) {
 				delete(v.Selection, id)
 			}
 		}

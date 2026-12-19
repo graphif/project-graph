@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"maps"
 	"math"
 
 	"github.com/egoist/mygo/ui"
@@ -16,6 +17,7 @@ type sceneCache struct {
 	dpi              float32
 	recording, valid bool
 	key              cacheKey
+	selection        map[string]bool
 }
 type cacheKey struct {
 	revision, types, generation uint64
@@ -23,6 +25,7 @@ type cacheKey struct {
 	zoom                        float64
 	dpi, width, height          float32
 	grid                        bool
+	readOnly                    bool
 	theme                       *ui.Theme
 }
 
@@ -37,15 +40,16 @@ func (a *Stage) render(p *ui.Painter, b ui.Rect) {
 	if a.theme != nil {
 		key.theme = a.theme.Theme()
 	}
+	key.readOnly = v.ReadOnly
 	width := int(math.Ceil((float64(b.W) + 2*c.margin) * float64(c.dpi)))
 	height := int(math.Ceil((float64(b.H) + 2*c.margin) * float64(c.dpi)))
-	if a.Direct || !p.Accelerated() || width <= 0 || height <= 0 || width*height > 8<<20 || len(v.Selection) > 0 || v.Editing != "" || len(v.Stroke) > 0 || v.Animation != nil || len(v.Scene.Preview) > 0 || v.Gesture != nil && !v.Gesture.Pan || v.Camera.Moving() {
+	if a.Direct || width <= 0 || height <= 0 || width*height > 8<<20 || v.Editing != "" || len(v.Stroke) > 0 || v.Animation != nil || len(v.Scene.Preview) > 0 || v.Gesture != nil && !v.Gesture.Pan && v.Gesture.Dragging || v.Camera.Moving() {
 		a.Generated++
 		a.drawing.paint(p, b)
 		return
 	}
 	offset := c.center.Sub(v.Camera.Center).Mul(z)
-	if !c.valid || c.key != key || math.Abs(offset.X) > c.margin-2 || math.Abs(offset.Y) > c.margin-2 {
+	if !c.valid || c.key != key || !maps.Equal(c.selection, v.Selection) || math.Abs(offset.X) > c.margin-2 || math.Abs(offset.Y) > c.margin-2 {
 		if c.texture == nil || c.width != width || c.height != height {
 			c.texture = ui.NewCanvas(width, height)
 			c.width = width
@@ -53,6 +57,7 @@ func (a *Stage) render(p *ui.Painter, b ui.Rect) {
 		}
 		c.center = v.Camera.Center
 		c.key = key
+		c.selection = maps.Clone(v.Selection)
 		c.recording = true
 		a.Generated++
 		c.texture.Draw(p, func(cp *ui.Painter) {

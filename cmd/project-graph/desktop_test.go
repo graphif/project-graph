@@ -9,7 +9,46 @@ import (
 	e "github.com/graphif/project-graph/internal/editor"
 	"github.com/graphif/project-graph/internal/graph"
 	p "github.com/graphif/project-graph/internal/platform"
+	w "github.com/graphif/project-graph/internal/workbench"
 )
+
+func TestQuickAccessProviders(t *testing.T) {
+	app, err := newDesktop(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	win, release, err := app.window()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	tt := ui.NewTester(win.Show, 940, 648)
+	defer tt.Close()
+	win.Quick("= (2560 + 320) / 240")
+	tt.Advance(time.Second)
+	if !tt.HasExactText("12") {
+		t.Fatal(tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	called := false
+	stop, err := win.QuickProviders.Register("extra", "extra:finder", w.QuickProvider{Prefix: "@@", Title: "外部查找", Search: func(q string) []w.Result {
+		return []w.Result{{Icon: "search", Title: "定位 " + q, Run: func() { called = true }}}
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	win.Quick("@@ 图谱")
+	tt.Advance(time.Second)
+	if err := tt.Click("定位 图谱"); err != nil || !called {
+		t.Fatal(err, tt.Texts())
+	}
+	stop()
+	win.Quick("?")
+	tt.Advance(time.Second)
+	if tt.HasText("外部查找") || !tt.HasText("计算") {
+		t.Fatal(tt.Texts())
+	}
+}
 
 func TestPresetSelectionAndDrawing(t *testing.T) {
 	app, err := newDesktop(t.TempDir())
@@ -63,6 +102,74 @@ func TestPresetSelectionAndDrawing(t *testing.T) {
 	}
 	if len(v.Doc.Snapshot().Files) != 1 || !v.Doc.History(false) || len(v.Doc.Snapshot().Files) != 0 || v.Doc.Len() != 1 {
 		t.Fatal("attachment undo")
+	}
+	if !v.Doc.History(true) {
+		t.Fatal("attachment redo")
+	}
+	v.Update()
+	v.Select(v.Doc.Snapshot().Objects[1].ID)
+	win.Execute(p.Action{Command: "prg:workbench.open-content"})
+	tt.Advance(time.Second)
+	if !tt.HasExactText("媒体预览") {
+		t.Fatal(tt.Texts())
+	}
+	if err := tt.Click("关闭"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if tt.HasExactText("媒体预览") {
+		t.Fatal("media dialog not dismissed")
+	}
+}
+
+func TestHeldPieAndContext(t *testing.T) {
+	app, err := newDesktop(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	win, release, err := app.window()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	tt := ui.NewTester(win.Show, 1100, 720)
+	defer tt.Close()
+	tt.SetScale(1.25)
+	stage := win.Current.Stage()
+	box := stage.Canvas.Bounds()
+	at := ui.Point{X: box.X + 350, Y: box.Y + 290}
+	tt.ClickAt(at)
+	tt.MoveTo(at)
+	generated := stage.Generated
+	tt.KeyPress(0, ui.KeyQ)
+	tt.MoveTo(ui.Point{X: at.X, Y: at.Y - 140})
+	tt.KeyRelease(0, ui.KeyW)
+	if stage.Generated != generated {
+		t.Fatalf("menu regenerated static scene %d -> %d", generated, stage.Generated)
+	}
+	if !tt.HasExactText("创建节点") || stage.View.Doc.Len() != 0 {
+		t.Fatal("unrelated release", tt.Texts())
+	}
+	tt.KeyRelease(0, ui.KeyQ)
+	if stage.View.Doc.Len() != 1 || tt.HasExactText("创建节点") {
+		t.Fatal("release", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.KeyPress(0, ui.KeyQ)
+	tt.Key(0, ui.KeyEscape)
+	tt.KeyRelease(0, ui.KeyQ)
+	if stage.View.Doc.Len() != 1 || tt.HasExactText("创建节点") {
+		t.Fatal("cancel", tt.Texts())
+	}
+	blank := ui.Point{X: box.X + 700, Y: box.Y + 320}
+	tt.PressButton(blank, 1, 1)
+	tt.ReleaseButton(blank, 1)
+	if !tt.HasExactText("对象属性") {
+		t.Fatal("popup", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: box.X + 40, Y: box.Y + 40})
+	if stage.View.Doc.Len() != 1 || tt.HasExactText("对象属性") || len(stage.View.Selection) != 1 {
+		t.Fatal("outside", tt.Texts())
 	}
 }
 

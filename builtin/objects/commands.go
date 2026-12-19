@@ -141,9 +141,9 @@ func commands(c *e.Catalog, group *p.Group) error {
 		}
 		return nil
 	}))
-	register("prg:section.collapse", "展开或折叠分组", "group", "hasCapability('prg:collapsible')", true, each("prg:collapsible", func(o *g.Object, args p.Args) error {
-		return o.Properties.Put("collapsed", !o.Properties.Flag("collapsed"))
-	}))
+	register("prg:section.collapse", "展开或折叠分组", "group", "hasCapability('prg:collapsible')", true, each("prg:collapsible", collapse))
+	register("prg:section.group", "选区分组", "group", "hasCapability('prg:containable') && prg:selection.edges == 0", true, groupSelection)
+	register("prg:section.ungroup", "取消分组", "group", "hasCapability('prg:container')", true, ungroup)
 	register("prg:graph.property", "修改属性", "pencil", "prg:selection.count > 0", true, each(e.Styleable, func(o *g.Object, args p.Args) error {
 		key := args["key"]
 		if key == "" {
@@ -180,6 +180,7 @@ func commands(c *e.Catalog, group *p.Group) error {
 		hold    bool
 	}{
 		{"t t t", "prg:text.toggle-width", "", false}, {"w", "prg:camera.move-up", "", true}, {"w w", "prg:tree.direction-up", "", false},
+		{"mod+g", "prg:section.group", "", false}, {"mod+shift+g", "prg:section.ungroup", "", false},
 		{"2 2", "prg:layout.align-bottom", "down", false}, {"2 2", "prg:edge.endpoint-down", "down", false}, {"t 2 2", "prg:tree.layout-down", "", false},
 		{"mod+z", "prg:editor.undo", "", false}, {"mod+shift+z", "prg:editor.redo", "", false}, {"mod+y", "prg:editor.redo", "", false}, {"mod+a", "prg:editor.select-all", "", false},
 		{"enter", "prg:graph.node.edit", "", false}, {"delete", "prg:editor.delete-selection", "", false}, {"f", "prg:camera.fit-selection", "", false},
@@ -271,7 +272,7 @@ func connect(_ context.Context, in p.Invocation, args p.Args) error {
 	t := e.From(in)
 	v := t.View
 	plan := t.Plan
-	if plan == nil {
+	if plan == nil || len(plan.From) == 0 && plan.Name == "" {
 		if len(in.Selection) < 2 {
 			return fmt.Errorf("请选择两个或更多可连接对象")
 		}
@@ -374,6 +375,9 @@ func remove(_ context.Context, in p.Invocation, _ p.Args) error {
 		}
 		for _, other := range t.Tx.Related(id) {
 			item, _ := t.Tx.Get(other)
+			if item.Properties.Flag("locked") {
+				return fmt.Errorf("有关联对象已锁定")
+			}
 			if item.Parent == id {
 				item.Parent = o.Parent
 				t.Tx.Put(item)

@@ -84,6 +84,9 @@ func props(fields map[string]string) g.Props {
 func types() []g.Type {
 	defs := []g.Type{
 		{ID: "prg:object", Version: 1, Caps: map[g.ID]bool{e.Selectable: true, e.Styleable: true, "prg:lockable": true, "prg:exportable": true}, Schema: map[string]string{"color": "string", "details": "string", "locked": "boolean", "tags": "array"}, Allows: func(o g.Object, cap g.ID) bool {
+			if cap == e.Resizable && o.Properties.Flag("collapsed") {
+				return false
+			}
 			return cap == e.Selectable || cap == "prg:lockable" || !o.Properties.Flag("locked")
 		}},
 		{ID: "prg:entity", Parent: "prg:object", Version: 1, Caps: map[g.ID]bool{e.Movable: true, e.Containable: true, e.Resizable: true}},
@@ -99,7 +102,7 @@ func types() []g.Type {
 		{ID: Section, Parent: "prg:node", Version: 1, Title: "分组", Caps: map[g.ID]bool{e.Container: true, "prg:collapsible": true}, Defaults: props(map[string]string{"text": "分组"}), Measure: fixed(520, 360), Interior: func(o g.Object, p g.Point) bool {
 			return !o.Properties.Flag("collapsed") && p.Y > o.Bounds[1]+48 && o.Bounds.Expand(-5).Contains(p)
 		}},
-		{ID: Ink, Parent: "prg:entity", Version: 1, Title: "画笔", Renderer: "prg:render.node", Schema: map[string]string{"points": "array"}},
+		{ID: Ink, Parent: "prg:entity", Version: 1, Title: "画笔", Renderer: "prg:render.node", Hit: hitInk, Resize: resizeInk, Schema: map[string]string{"points": "array", "strokeWidth": "number"}},
 		{ID: "prg:association", Parent: "prg:object", Version: 1, Caps: map[g.ID]bool{e.Editable: true}, TextKey: "text", Renderer: "prg:render.edge", Directions: edgeDirections, Envelope: edgeEnvelope,
 			Schema: map[string]string{"text": "string", "route": "string", "arrow": "string", "strokeWidth": "number", "endpoint": "string", "offset": "number", "tension": "number", "alpha": "number", "controls": "array", "textPosition": "number", "lineType": "string"}, Defaults: props(map[string]string{"route": "curve", "arrow": "end"}), Check: func(o g.Object) error {
 				if len(o.Ends) < 2 {
@@ -124,6 +127,10 @@ func types() []g.Type {
 		title, key string
 	}{{"prg:node.image", "图片", "asset"}, {"prg:node.media", "媒体", "asset"}, {"prg:node.svg", "SVG", "asset"}, {"prg:node.url", "网址", "url"}, {"prg:node.latex", "LaTeX", "formula"}, {"prg:node.reference", "引用块", "reference"}, {"prg:node.extension", "扩展实体", "text"}} {
 		def := g.Type{ID: kind.id, Parent: "prg:node", Title: kind.title, Version: 1, TextKey: kind.key, Schema: map[string]string{kind.key: "string"}, Defaults: props(map[string]string{"text": kind.title})}
+		switch kind.id {
+		case Media, "prg:node.url", "prg:node.reference", Image, SVG:
+			def.Caps = map[g.ID]bool{"prg:openable": true}
+		}
 		if kind.key == "asset" {
 			def.TextKey = "text"
 			def.Resize = func(o g.Object, box g.Rect) (g.Rect, error) {

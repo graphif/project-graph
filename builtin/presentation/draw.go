@@ -33,6 +33,7 @@ func node(o r.Object, level r.Detail) r.Shape {
 		shape.FontSize = 24
 	}
 	if o.Type == objects.Ink {
+		shape.Stroke = shape.Color
 		if json.Unmarshal(o.Properties["points"], &shape.Points) != nil {
 			shape.Points = nil
 		}

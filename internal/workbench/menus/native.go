@@ -12,6 +12,7 @@ import (
 )
 
 var icons = map[string]func() *ui.SVG{
+	"play": lucide.Play, "pause": lucide.Pause,
 	"lock": lucide.Lock,
 	"plus": lucide.Plus, "pencil": lucide.Pencil, "align": lucide.AlignEndHorizontal, "undo": lucide.Undo2, "redo": lucide.Redo2, "save": lucide.Save, "save-as": lucide.SaveAll, "open": lucide.FolderOpen, "file": lucide.File, "search": lucide.Search, "pen": lucide.PenTool, "select": lucide.MousePointer2, "link": lucide.Link, "trash": lucide.Trash2, "settings": lucide.Settings, "palette": lucide.Palette, "keyboard": lucide.Keyboard, "fit": lucide.Maximize, "split": lucide.Columns2, "close": lucide.X, "window": lucide.AppWindow, "layers": lucide.Layers, "tree": lucide.Network, "grid": lucide.Grid2x2, "check": lucide.Check, "up": lucide.ArrowUp, "down": lucide.ArrowDown, "route": lucide.Route, "group": lucide.Group, "center": lucide.Focus, "width": lucide.MoveHorizontal, "reverse": lucide.ArrowLeftRight, "commands": lucide.Command, "menu": lucide.Menu, "extension": lucide.Puzzle, "copy": lucide.Copy, "paste": lucide.Clipboard, "clock": lucide.Clock, "image": lucide.Image, "text": lucide.Type, "info": lucide.Info,
 }
@@ -119,7 +120,12 @@ func (o *Overlay) Show() {
 						if it.ID == "" {
 							continue
 						}
-						ui.Button("").Label(it.Title).Disabled(!it.Enabled).OnClick(func() { o.Confirm(i) }).Style(s.Height(35), s.Justify(s.Start)).Children(func() {
+						ui.Button("").Label(it.Title).Disabled(!it.Enabled).OnClick(func() { o.Confirm(i) }).Style(s.Height(35), s.Justify(s.Start), s.Dynamic(func() s.Attr {
+							if o.Hover.Get() == i {
+								return s.Background(s.Palette.Selection)
+							}
+							return s.Background(s.Palette.Surface)
+						})).Children(func() {
 							ui.Icon(Icon(it.Icon))
 							ui.Text(it.Title)
 							ui.Spacer()

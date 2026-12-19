@@ -218,6 +218,23 @@ func (s *Session) Select(i int) {
 	}
 	s.Active = i
 }
+func (s *Session) Step(direction int) {
+	if s.Closed || len(s.Items) == 0 {
+		return
+	}
+	i := s.Active
+	if i < 0 && direction < 0 {
+		i = 0
+	}
+	for range s.Items {
+		i = (i + direction + len(s.Items)) % len(s.Items)
+		if s.Items[i].Enabled {
+			s.Active = i
+			return
+		}
+	}
+	s.Active = -1
+}
 func (s *Session) Confirm(key string, now p.Invocation, c *Catalog) (Entry, bool) {
 	if s.Closed || key != s.Trigger {
 		return Entry{}, false

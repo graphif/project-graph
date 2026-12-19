@@ -45,10 +45,12 @@ type Window struct {
 	closing                     *ui.Signal[*Tab]
 	creating                    *ui.Signal[*creation]
 	inspector                   *ui.Signal[*inspection]
+	media                       *ui.Signal[*mediaView]
 	timer                       *time.Timer
 	quitting                    bool
 	barState                    string
 	Host                        *extension.Host
+	QuickProviders              p.Registry[QuickProvider]
 	extensions                  *ui.Signal[bool]
 	loaded                      *ui.Signal[bool]
 	unload                      p.Release
@@ -61,6 +63,7 @@ func NewWindow(w *Workspace, setup Setup) *Window {
 	win.extensions = ui.NewSignal(false)
 	win.creating = ui.NewSignal[*creation](nil)
 	win.inspector = ui.NewSignal[*inspection](nil)
+	win.media = ui.NewSignal[*mediaView](nil)
 	win.loaded = ui.NewSignal(false)
 	win.Host = &extension.Host{Catalog: w.Editor, Changed: win.reload}
 	w.Changed = win.refresh
@@ -88,7 +91,19 @@ func (w *Window) attach(stage *Stage) {
 			w.cancelMenu()
 			return true
 		}
-		if !down && k == session.Trigger {
+		if down {
+			switch k {
+			case "up", "left":
+				session.Step(-1)
+			case "down", "right", "tab":
+				session.Step(1)
+			case "enter", "space":
+				w.confirm(session.Active)
+				return true
+			}
+			w.overlay.Hover.Set(session.Active)
+		}
+		if !down && k == session.Trigger && k != "" {
 			w.confirm(session.Active)
 		}
 		return true
@@ -175,6 +190,7 @@ func (w *Window) openMenu(id p.ID, at ui.Point, trigger string) {
 	v := w.Current.Stage().View
 	v.Keys.Clear()
 	in := v.Invocation("menu")
+	e.From(in).Plan = &e.Plan{At: v.Camera.World(v.Cursor)}
 	def, ok := w.Menus.Menus.Get(id)
 	if !ok {
 		return
@@ -207,8 +223,10 @@ func (w *Window) confirm(i int) {
 	session.Select(i)
 	if i >= 0 && i < len(session.Items) && len(session.Items[i].Children) > 0 {
 		next := *session
+		session.Closed = true
 		next.Items = session.Items[i].Children
 		next.Active = -1
+		w.overlay.Hover.Set(-1)
 		w.overlay.Session.Set(&next)
 		return
 	}
@@ -340,6 +358,7 @@ func (w *Window) Show() {
 	w.dialogs()
 	ui.DialogFor(w.creating, w.presetDialog)
 	ui.DialogFor(w.inspector, w.propertyDialog)
+	ui.DialogFor(w.media, w.mediaDialog)
 	ui.Dialog(w.extensions, w.extensionPanel)
 	w.schedule()
 }

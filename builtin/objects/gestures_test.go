@@ -203,3 +203,49 @@ func TestPointAndContainer(t *testing.T) {
 		t.Fatal("read-only")
 	}
 }
+
+func TestGroupLifecycle(t *testing.T) {
+	v := newView(t)
+	var members []string
+	for _, x := range []float64{120, 340} {
+		v.Cursor = g.Point{X: x, Y: x}
+		if err := v.Execute(t.Context(), "palette", p.Action{Command: "prg:object.create", Args: p.Args{"text": "成员"}}); err != nil {
+			t.Fatal(err)
+		}
+		members = append(members, v.Selected()[0])
+	}
+	v.Select(members...)
+	run := func(id p.ID) {
+		t.Helper()
+		if err := v.Execute(t.Context(), "menu", p.Action{Command: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("prg:section.group")
+	id := v.Selected()[0]
+	box := v.Scene.Bounds(id)
+	if len(v.Doc.Related(id)) != 2 {
+		t.Fatal("missing members")
+	}
+	run("prg:section.collapse")
+	if v.Scene.Bounds(id)[3] >= box[3] || v.Scene.IsVisible(v.Scene.Get(members[0]).Object) {
+		t.Fatal("child or boundary visible")
+	}
+	run("prg:section.collapse")
+	if v.Scene.Bounds(id) != box {
+		t.Fatal("expanded bounds lost")
+	}
+	run("prg:graph.toggle-lock")
+	if v.Catalog.Types.Can(v.Scene.Get(id).Object, e.Movable) {
+		t.Fatal("lock bypassed")
+	}
+	run("prg:graph.toggle-lock")
+	run("prg:section.ungroup")
+	if v.Doc.Len() != 2 || len(v.Selection) != 2 || v.Scene.Get(members[1]).Object.Parent != "" {
+		t.Fatal("ungroup")
+	}
+	run("prg:editor.undo")
+	if v.Doc.Len() != 3 || v.Scene.Get(members[0]).Object.Parent != id {
+		t.Fatal("group undo")
+	}
+}
