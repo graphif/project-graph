@@ -32,6 +32,30 @@ func commands(c *e.Catalog, group *p.Group) error {
 			return
 		}
 		cmd := p.Command{Title: title, Icon: icon, Enabled: enabled, Transactional: write, Run: run}
+		switch id {
+		case "prg:graph.node.set-color":
+			cmd.Validate = func(args p.Args) error {
+				val, ok := args["color"]
+				if !ok {
+					return fmt.Errorf("请选择颜色")
+				}
+				return validateColor(val)
+			}
+		case "prg:graph.edge.set-route":
+			cmd.Validate = func(args p.Args) error {
+				if !slices.Contains([]string{"line", "curve", "orthogonal", "arc", "spline"}, args["route"]) {
+					return fmt.Errorf("无效路径")
+				}
+				return nil
+			}
+		case "prg:graph.property":
+			cmd.Validate = func(args p.Args) error {
+				if args["key"] == "" {
+					return fmt.Errorf("缺少属性名")
+				}
+				return nil
+			}
+		}
 		release, err := c.Commands.Register("prg", id, cmd)
 		if err != nil {
 			failure = err
@@ -45,6 +69,7 @@ func commands(c *e.Catalog, group *p.Group) error {
 		return e.From(in).View.BeginEdit(in.Selection[0])
 	})
 	register("prg:editor.delete-selection", "删除选中对象", "trash", "prg:selection.count > 0", true, remove)
+	register("prg:graph.toggle-lock", "锁定或解锁", "lock", "hasCapability('prg:lockable')", true, each("prg:lockable", func(o *g.Object, _ p.Args) error { return o.Properties.Put("locked", !o.Properties.Flag("locked")) }))
 	register("prg:editor.select-all", "全选", "select", "", false, func(_ context.Context, in p.Invocation, _ p.Args) error {
 		v := e.From(in).View
 		var ids []string
@@ -124,10 +149,15 @@ func commands(c *e.Catalog, group *p.Group) error {
 		if key == "" {
 			return fmt.Errorf("缺少属性名")
 		}
-		if args["json"] != "" {
+		if args["remove"] == "true" {
+			delete(o.Properties, key)
+		} else if args["json"] != "" {
 			o.Properties[key] = []byte(args["json"])
 		} else {
 			o.Properties.Set(key, args["value"])
+		}
+		if def, ok := c.Types.Resolve(o.Type); ok && def.Measure != nil {
+			o.Bounds = def.Measure(*o)
 		}
 		return nil
 	}))
@@ -199,11 +229,31 @@ func create(_ context.Context, in p.Invocation, args p.Args) error {
 	if preset == "" {
 		preset = "prg:create.text"
 	}
+	def, ok := v.Catalog.Presets.Get(preset)
+	if !ok || def.Relation {
+		return fmt.Errorf("请选择节点预设")
+	}
 	o, edit, err := v.Instantiate(preset, at, parent)
 	if err != nil {
 		return err
 	}
-	if value, ok := args["text"]; ok {
+	if def.AssetKey != "" {
+		if t.Plan == nil || t.Plan.Attachment == nil {
+			return fmt.Errorf("请先选择%s文件", def.Title)
+		}
+		file := t.Plan.Attachment
+		key := "assets/" + o.ID + "/" + file.Name
+		if err := t.Tx.SetFile(key, file.Data); err != nil {
+			return err
+		}
+		o.Properties.Set(def.AssetKey, key)
+		o.Properties.Set("text", file.Name)
+		if file.Size.X > 0 && file.Size.Y > 0 {
+			size := file.Size.Mul(min(1, 640/file.Size.X, 480/file.Size.Y))
+			o.Bounds = g.Rect{at.X - size.X/2, at.Y - size.Y/2, size.X, size.Y}
+		}
+		edit = false
+	} else if value, ok := args["text"]; ok {
 		def, _ := v.Catalog.Types.Resolve(o.Type)
 		o.Properties.Set(def.TextKey, value)
 		if def.Measure != nil {
@@ -232,6 +282,9 @@ func connect(_ context.Context, in p.Invocation, args p.Args) error {
 	}
 	var target g.Object
 	if plan.To == "" {
+		if def, ok := v.Catalog.Presets.Get(g.ID(args["targetPreset"])); !ok || def.Relation || def.AssetKey != "" {
+			return fmt.Errorf("目标节点预设无效")
+		}
 		o, edit, err := v.Instantiate(g.ID(args["targetPreset"]), plan.At, plan.Parent)
 		if err != nil {
 			return err
@@ -278,7 +331,7 @@ func connect(_ context.Context, in p.Invocation, args p.Args) error {
 		sources = append(sources, o)
 	}
 	def, ok := v.Catalog.Presets.Get(preset)
-	if !ok {
+	if !ok || !def.Relation {
 		return fmt.Errorf("连线预设不可用")
 	}
 	kind, ok := v.Catalog.Types.Resolve(def.Type)

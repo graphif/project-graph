@@ -67,12 +67,12 @@ func (a *Stage) Finish() error {
 }
 func (a *Stage) Show() {
 	a.theme = ui.Current()
-	ui.OnCleanup(func() { a.cache = sceneCache{}; a.theme = nil })
+	ui.OnCleanup(func() { a.cache = sceneCache{}; a.theme = nil; a.drawing.images = nil; a.drawing.labels = nil })
 	ui.Box().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() {
 		ui.Box().Ref(&a.Canvas).Focusable().Label("节点画布").Style(s.Width(s.Fill), s.Height(s.Fill)).OnPointer(a.pointer).OnPointerMove(func(x, y float32) { a.View.Cursor = g.Point{X: float64(x), Y: float64(y)} }).OnScroll(a.scroll).OnKey(func(k ui.KeyEvent) bool { return a.key(k, true) }).OnKeyUp(func(k ui.KeyEvent) bool { return a.key(k, false) }).OnFocus(func(focused bool) {
 			if !focused {
 				a.View.Cancel()
-				a.Canvas.Repaint()
+				a.Refresh(nil)
 			}
 		}).OnPinch(func(pn ui.Pinch) {
 			v := a.View
@@ -219,7 +219,21 @@ func (a *Stage) key(ev ui.KeyEvent, down bool) bool {
 		}
 		return true
 	}
-	a.Refresh(a.View.Key(context.Background(), key, down, time.Now()))
+	v := a.View
+	now := time.Now()
+	a.Refresh(v.Key(context.Background(), key, down, now))
+	keys := v.Keys
+	if down && !keys.Last.IsZero() && keys.Last == now && keys.Timeout > 0 {
+		ctx := a.theme
+		ctx.After(keys.Timeout, func() {
+			if a.theme != ctx || keys != v.Keys || keys.Last != now {
+				return
+			}
+			in := v.Invocation("keyboard")
+			actions := keys.Expire(now.Add(keys.Timeout), &v.Catalog.Commands, in)
+			a.Refresh(v.Run(context.Background(), in, actions...))
+		})
+	}
 	return true
 }
 func (a *Stage) Draw(p *ui.Painter, b ui.Rect) {

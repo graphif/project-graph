@@ -13,6 +13,12 @@ import (
 
 func node(o r.Object, level r.Detail) r.Shape {
 	shape := r.Shape{Color: o.Properties.String("color"), FontSize: o.Properties.Number("fontSize", 32), Radius: 16, Width: 2, Stroke: o.Properties.String("stroke")}
+	switch o.Properties.String("borderStyle") {
+	case "none":
+		shape.Width = 0
+	case "dashed":
+		shape.Dashed = true
+	}
 	if level <= r.Dot {
 		shape.Width = 0
 		shape.Radius = 0
@@ -34,7 +40,9 @@ func node(o r.Object, level r.Detail) r.Shape {
 	}
 	if level >= r.Title {
 		shape.Text = o.Properties.String("text")
-		shape.Image = o.Properties.String("asset")
+		if o.Type == objects.Image || o.Type == objects.SVG {
+			shape.Image = o.Properties.String("asset")
+		}
 		for _, key := range []string{"formula", "reference", "url"} {
 			if value := o.Properties.String(key); value != "" {
 				shape.Text = value
@@ -47,8 +55,11 @@ func node(o r.Object, level r.Detail) r.Shape {
 	return shape
 }
 func edge(o r.Object, level r.Detail) r.Shape {
-	shape := r.Shape{Stroke: o.Properties.String("color"), Width: o.Properties.Number("strokeWidth", 3), Arrow: o.Properties.String("arrow") != "none" && level >= r.Title, FontSize: 18}
+	shape := r.Shape{Stroke: o.Properties.String("color"), Width: o.Properties.Number("strokeWidth", 3), FontSize: 18, TextPosition: o.Properties.Number("textPosition", .5), Dashed: o.Properties.String("lineType") == "dashed"}
 	if level >= r.Title {
+		arrow := o.Properties.String("arrow")
+		shape.Arrow = arrow != "none" && arrow != "start"
+		shape.StartArrow = arrow == "start" || arrow == "both"
 		shape.Text = o.Properties.String("text")
 	}
 	return shape
@@ -68,19 +79,20 @@ func route(o r.Object, a, b r.Point, level r.Detail, out []r.Point) []r.Point {
 	if level == r.Title {
 		count = 6
 	}
-	normal := r.Point{X: -delta.Y, Y: delta.X}
+	if kind == "arc" {
+		return circularArc(out, a, b, o.Properties.Number("offset", .18*delta.Length()), count)
+	}
+	if kind == "spline" {
+		return spline(out, a, b, o, count)
+	}
+	vertical := o.Properties.String("endpoint") == "down"
 	for i := 1; i < count; i++ {
 		t := float64(i) / float64(count)
 		u := 1 - t
-		pt := a.Add(delta.Mul(t))
-		switch kind {
-		case "arc":
-			pt = pt.Add(normal.Mul(.72 * u * t))
-		case "spline":
-			pt = pt.Add(normal.Mul(1.5 * t * u * (1 - 2*t)))
-		default:
-			pt.X = a.X + delta.X*(1.5*t*u*u+1.5*t*t*u+t*t*t)
-			pt.Y = a.Y + delta.Y*t*t*(3-2*t)
+		pt := r.Point{X: a.X + delta.X*(1.5*t*u+t*t*t), Y: a.Y + delta.Y*t*t*(3-2*t)}
+		if vertical {
+			pt.X = a.X + delta.X*t*t*(3-2*t)
+			pt.Y = a.Y + delta.Y*t*t*(3-2*t) + 3*u*t*max(40, math.Abs(delta.Y)*.5)
 		}
 		out = append(out, pt)
 	}

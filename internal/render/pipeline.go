@@ -38,6 +38,8 @@ type Shape struct {
 	Text, Color, Stroke, Image string
 	FontSize, Radius, Width    float64
 	Circle, Arrow              bool
+	StartArrow, Dashed         bool
+	TextPosition               float64
 	Points                     []Point
 }
 type Renderer func(Object, Detail) Shape

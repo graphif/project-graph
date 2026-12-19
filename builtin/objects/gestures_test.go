@@ -1,6 +1,8 @@
 package objects_test
 
 import (
+	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -9,7 +11,49 @@ import (
 	e "github.com/graphif/project-graph/internal/editor"
 	g "github.com/graphif/project-graph/internal/graph"
 	p "github.com/graphif/project-graph/internal/platform"
+	r "github.com/graphif/project-graph/internal/render"
 )
+
+func TestCurvedRouteAndPort(t *testing.T) {
+	v := newView(t)
+	router, _ := v.Catalog.Render.Routers.Get(v.Pipeline.Config.Router)
+	arc, _ := v.Catalog.Types.Create(objects.Arc, g.Point{})
+	arc.Properties.Put("offset", 50)
+	end := g.Point{X: 100}
+	path := router(arc, g.Point{}, end, r.Full, nil)
+	for _, pt := range path {
+		if math.Abs(pt.Sub(g.Point{X: 50}).Length()-50) > 1e-6 || pt.Y < -1e-6 {
+			t.Fatal("not a semicircle", pt)
+		}
+	}
+	curve, _ := v.Catalog.Types.Create(objects.Spline, g.Point{})
+	control := g.Point{X: 40, Y: -300}
+	curve.Properties.Put("controls", []g.Point{control})
+	if !slices.Contains(router(curve, g.Point{}, end, r.Full, nil), control) {
+		t.Fatal("missed control point")
+	}
+	a, _ := v.Catalog.Types.Create(objects.Text, g.Point{})
+	b, _ := v.Catalog.Types.Create(objects.Text, g.Point{X: 300})
+	line, _ := v.Catalog.Types.Create(objects.Line, g.Point{})
+	line.Ends = []string{a.ID, b.ID}
+	if err := v.Doc.Edit(func(tx *g.Tx) error { tx.Put(a); tx.Put(b); return tx.Insert(line) }); err != nil {
+		t.Fatal(err)
+	}
+	v.Update()
+	v.Select(line.ID)
+	if err := v.Execute(t.Context(), "menu", p.Action{Command: "prg:edge.endpoint-down"}); err != nil {
+		t.Fatal(err)
+	}
+	path = v.Scene.Route(v.Scene.Get(line.ID).Object, 1, router, r.Full, nil)
+	if path[0].Y != a.Bounds[1]+a.Bounds[3] || path[len(path)-1].Y != b.Bounds[1]+b.Bounds[3] {
+		t.Fatal("down ports", path)
+	}
+	v.Doc.History(false)
+	v.Update()
+	if restored := v.Scene.Route(v.Scene.Get(line.ID).Object, 1, router, r.Full, nil); restored[0].Y != a.Bounds.Center().Y {
+		t.Fatal("old port cached")
+	}
+}
 
 func newView(t *testing.T) *e.View {
 	c := new(e.Catalog)

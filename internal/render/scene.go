@@ -45,7 +45,7 @@ func (s *Scene) relationBounds(o Object) Rect {
 	for _, id := range o.Ends[1:] {
 		r = r.Union(s.Bounds(id))
 	}
-	return r.Expand(max(r[2], r[3])*.3 + 8)
+	return s.Doc.Types().Envelope(o, r).Expand(max(r[2], r[3])*.3 + 8)
 }
 func (s *Scene) put(o Object) {
 	n, exists := s.order[o.ID]
@@ -235,11 +235,19 @@ func (s *Scene) Route(o Object, i int, router Router, level Detail, dst []Point)
 	a.Bounds = s.Bounds(a.ID)
 	b.Bounds = s.Bounds(b.ID)
 	start, end := a.Bounds.Center(), b.Bounds.Center()
+	from, to := s.Doc.Types().Directions(o, a.Bounds, b.Bounds)
+	var ok bool
 	if port := s.Doc.Types().Port(a); port != nil {
-		start, _ = port(a, end, true)
+		start, ok = port(a, from, true)
+		if !ok {
+			return dst
+		}
 	}
 	if port := s.Doc.Types().Port(b); port != nil {
-		end, _ = port(b, start, false)
+		end, ok = port(b, to, false)
+		if !ok {
+			return dst
+		}
 	}
 	if router != nil {
 		return router(o, start, end, level, dst)

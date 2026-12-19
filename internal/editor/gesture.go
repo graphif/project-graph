@@ -27,6 +27,12 @@ type Plan struct {
 	To, Parent string
 	At         Point
 	Ask        bool
+	Attachment *Attachment
+}
+type Attachment struct {
+	Name string
+	Data []byte
+	Size Point
 }
 
 func (v *View) Resolve(name string) (Binding, bool) {
@@ -259,11 +265,12 @@ func (v *View) Preview() (*Plan, error) {
 	return plan, nil
 }
 func (v *View) Create(ctx context.Context, plan *Plan) error {
-	if plan.Ask {
-		v.Pending = plan
-		if v.Ask != nil {
-			v.Ask(plan.Name)
+	preset, _ := v.Catalog.Presets.Get(ID(plan.Action.Args["preset"]))
+	if plan.Ask || preset.AssetKey != "" && plan.Attachment == nil {
+		if v.Ask == nil {
+			return fmt.Errorf("需要选择预设或附件")
 		}
+		v.Ask(plan)
 		return nil
 	}
 	in := v.Invocation("gesture")

@@ -23,6 +23,8 @@ type painter struct {
 	width  float32
 	stroke s.Color
 	labels map[textKey]*ui.TextLayout
+	images map[string]*picture
+	files  uint64
 }
 
 func (d *painter) pos(p g.Point) (float32, float32) {
@@ -47,6 +49,10 @@ func (d *painter) paint(p *ui.Painter, b ui.Rect) {
 	d.brush = p
 	d.area = b
 	d.zoom = float32(v.Camera.Zoom())
+	if version := v.Doc.FileRevision(); version != d.files {
+		d.files = version
+		d.images = nil
+	}
 	if d.labels == nil || len(d.labels) > 4096 {
 		d.labels = map[textKey]*ui.TextLayout{}
 	}
@@ -133,17 +139,58 @@ func (d *painter) line(points []g.Point, width float32, stroke s.Color, arrow bo
 	}
 	d.points = append(d.points, br)
 	if arrow {
-		end := points[len(points)-1]
-		u := points[len(points)-2].Sub(end)
-		u = u.Mul(14 / max(.0001, u.Length()))
-		normal := g.Point{X: -u.Y * .5, Y: u.X * .5}
-		base := end.Add(u)
-		for _, pt := range []g.Point{base.Add(normal), end, base.Sub(normal)} {
-			x, y := d.pos(pt)
-			d.points = append(d.points, [2]float32{x, y})
-		}
-		d.points = append(d.points, br)
+		d.arrow(points[len(points)-2], points[len(points)-1])
 	}
+}
+func (d *painter) arrow(previous, end g.Point) {
+	nan := float32(math.NaN())
+	br := [2]float32{nan, nan}
+	u := previous.Sub(end)
+	u = u.Mul(14 / max(.0001, u.Length()))
+	normal := g.Point{X: -u.Y * .5, Y: u.X * .5}
+	base := end.Add(u)
+	for _, pt := range []g.Point{base.Add(normal), end, base.Sub(normal)} {
+		x, y := d.pos(pt)
+		d.points = append(d.points, [2]float32{x, y})
+	}
+	d.points = append(d.points, br)
+}
+func (d *painter) edge(path []g.Point, width float32, stroke s.Color, shape r.Shape) {
+	if shape.Dashed {
+		d.flush()
+		x, y := d.pos(path[0])
+		line := (&ui.Path{}).MoveTo(x, y)
+		for _, point := range path[1:] {
+			x, y = d.pos(point)
+			line.LineTo(x, y)
+		}
+		d.brush.StrokePath(line.Dash(0, 8*d.zoom, 6*d.zoom), width, stroke)
+		d.width, d.stroke = width, stroke
+		if shape.Arrow {
+			d.arrow(path[len(path)-2], path[len(path)-1])
+		}
+	} else {
+		d.line(path, width, stroke, shape.Arrow)
+	}
+	if shape.StartArrow {
+		d.arrow(path[1], path[0])
+	}
+}
+func labelPoint(path []g.Point, position float64) g.Point {
+	var length float64
+	for i := 1; i < len(path); i++ {
+		length += path[i].Sub(path[i-1]).Length()
+	}
+	left := min(1, max(0, position)) * length
+	for i := 1; i < len(path); i++ {
+		delta := path[i].Sub(path[i-1])
+		dist := delta.Length()
+		if dist > 0 && left <= dist {
+			return path[i-1].Add(delta.Mul(left / dist))
+		}
+		left -= dist
+	}
+	return path[len(path)-1]
 }
 func (d *painter) Draw(it r.Item) {
 	o, shape := it.Object, it.Shape
@@ -158,12 +205,12 @@ func (d *painter) Draw(it r.Item) {
 	}
 	width := max(.8, float32(shape.Width)*z)
 	if len(it.Path) > 0 {
-		d.line(it.Path, width, stroke, shape.Arrow)
+		d.edge(it.Path, width, stroke, shape)
 		if shape.Text == "" {
 			return
 		}
 		d.flush()
-		x, y := d.pos(it.Path[len(it.Path)/2])
+		x, y := d.pos(labelPoint(it.Path, shape.TextPosition))
 		box = ui.Rect{X: x - 100*z, Y: y - 20*z, W: 200 * z, H: 40 * z}
 	} else {
 		d.flush()
@@ -182,19 +229,25 @@ func (d *painter) Draw(it r.Item) {
 			radius = box.W / 2
 			fill = stroke
 		}
-		if d.stage.View.Catalog.Types.Can(o, e.Container) {
+		container := d.stage.View.Catalog.Types.Can(o, e.Container)
+		if container {
 			fill = fill.Mix(s.Palette.Accent, .08)
-			p.Fill(box, fill, .5*radius)
-			p.Border(box, stroke, width, .5*radius)
-			box.H = min(box.H, 48*z)
-		} else {
-			p.Fill(box, fill, radius)
-			if shape.Width > 0 {
-				p.Border(box, stroke, width, radius)
-			}
+			radius *= .5
+		}
+		p.Fill(box, fill, radius)
+		if shape.Dashed {
+			p.StrokeDashed(box, stroke, radius, width)
+		} else if shape.Width > 0 || it.Selected {
+			p.Border(box, stroke, width, radius)
+		}
+		if shape.Image != "" && d.picture(shape.Image, box) {
+			shape.Text = ""
 		}
 		if it.Selected && !d.stage.View.ReadOnly && d.stage.View.Catalog.Types.Can(o, e.Resizable) {
 			p.Fill(ui.Rect{X: box.X + box.W - 4, Y: box.Y + box.H - 4, W: 8, H: 8}, s.Palette.Accent, 2)
+		}
+		if container {
+			box.H = min(box.H, 48*z)
 		}
 	}
 	if shape.Text == "" || o.ID == d.stage.View.Editing {

@@ -32,6 +32,10 @@ type Preset struct {
 	Type       ID
 	Properties g.Props
 	Edit       bool
+	Relation   bool
+	Extensions []string
+	AssetKey   string
+	Image      bool
 }
 type Binding struct {
 	Gesture       string
@@ -52,17 +56,24 @@ type Interaction interface {
 }
 type Layout func(context.Context, []g.Object) (map[string]Rect, error)
 type Motion func(float64) float64
+type PropertyEditor struct {
+	Field, Label        string
+	Options             []string
+	Multiline, ReadOnly bool
+	Validate            func(string) error
+}
 type Catalog struct {
-	Types    *g.Types
-	Commands p.Commands
-	Render   r.Registry
-	Presets  p.Registry[Preset]
-	Gestures p.Registry[Binding]
-	Bindings p.Registry[p.Binding]
-	Tools    p.Registry[Tool]
-	Layouts  p.Registry[Layout]
-	Motions  p.Registry[Motion]
-	Defaults r.Config
+	Types           *g.Types
+	Commands        p.Commands
+	Render          r.Registry
+	Presets         p.Registry[Preset]
+	Gestures        p.Registry[Binding]
+	Bindings        p.Registry[p.Binding]
+	Tools           p.Registry[Tool]
+	Layouts         p.Registry[Layout]
+	Motions         p.Registry[Motion]
+	PropertyEditors p.Registry[PropertyEditor]
+	Defaults        r.Config
 }
 type Target struct {
 	View  *View
@@ -95,8 +106,7 @@ type View struct {
 	PanVelocity                          Point
 	Animation                            *Transition
 	Last                                 time.Time
-	Pending                              *Plan
-	Ask                                  func(string)
+	Ask                                  func(*Plan)
 	Changed                              func()
 }
 
@@ -252,7 +262,6 @@ func (v *View) Key(ctx context.Context, key string, down bool, now time.Time) er
 func (v *View) Cancel() {
 	v.Keys.Cancel()
 	v.Gesture = nil
-	v.Pending = nil
 	v.Animation = nil
 	v.Scene.Preview = nil
 	v.Camera.Stop()

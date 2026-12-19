@@ -12,6 +12,7 @@ import (
 )
 
 var icons = map[string]func() *ui.SVG{
+	"lock": lucide.Lock,
 	"plus": lucide.Plus, "pencil": lucide.Pencil, "align": lucide.AlignEndHorizontal, "undo": lucide.Undo2, "redo": lucide.Redo2, "save": lucide.Save, "save-as": lucide.SaveAll, "open": lucide.FolderOpen, "file": lucide.File, "search": lucide.Search, "pen": lucide.PenTool, "select": lucide.MousePointer2, "link": lucide.Link, "trash": lucide.Trash2, "settings": lucide.Settings, "palette": lucide.Palette, "keyboard": lucide.Keyboard, "fit": lucide.Maximize, "split": lucide.Columns2, "close": lucide.X, "window": lucide.AppWindow, "layers": lucide.Layers, "tree": lucide.Network, "grid": lucide.Grid2x2, "check": lucide.Check, "up": lucide.ArrowUp, "down": lucide.ArrowDown, "route": lucide.Route, "group": lucide.Group, "center": lucide.Focus, "width": lucide.MoveHorizontal, "reverse": lucide.ArrowLeftRight, "commands": lucide.Command, "menu": lucide.Menu, "extension": lucide.Puzzle, "copy": lucide.Copy, "paste": lucide.Clipboard, "clock": lucide.Clock, "image": lucide.Image, "text": lucide.Type, "info": lucide.Info,
 }
 

@@ -39,6 +39,8 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		{"prg:file.save-as", "另存为", "save-as", "mod+shift+s", func(p.Args) error { win.Save(win.Current, true, base.URI{}, nil); return nil }},
 		{"prg:file.location", "打开或另存到 URI", "link", "", func(p.Args) error { win.Location(); return nil }},
 		{"prg:workbench.settings", "设置", "settings", "", func(p.Args) error { win.Settings(); return nil }},
+		{"prg:workbench.create", "选择创建类型", "plus", "", func(p.Args) error { return win.ChooseObject("prg:object.create") }},
+		{"prg:workbench.properties", "对象属性", "pencil", "alt+enter", func(p.Args) error { return win.Inspect("prg:graph.property") }},
 		{"prg:workbench.commands", "命令面板", "commands", "mod+shift+p", func(p.Args) error { win.Quick("> "); return nil }},
 		{"prg:workbench.quick", "快速访问", "search", "mod+p", func(p.Args) error { win.Quick(""); return nil }},
 		{"prg:workbench.search", "查找节点", "search", "mod+f", func(p.Args) error { win.Quick("@ "); return nil }},
@@ -63,6 +65,12 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		cmd := p.Command{Title: item.title, Icon: item.icon, Run: func(_ context.Context, _ p.Invocation, args p.Args) error { return item.run(args) }}
 		if item.id == "prg:file.save" {
 			cmd.Enabled = func(s *p.Scope) bool { return s.Can("prg:document.save") }
+		}
+		if item.id == "prg:workbench.create" {
+			cmd.Enabled = func(s *p.Scope) bool { return s.Lookup("prg:document.read-only") != true }
+		}
+		if item.id == "prg:workbench.properties" {
+			cmd.Enabled = func(s *p.Scope) bool { return s.Lookup("prg:selection.count") == 1 }
 		}
 		stop, err := catalog.Commands.Register("prg", item.id, cmd)
 		if err != nil {
@@ -133,8 +141,8 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		items       []p.ID
 	}{
 		{"prg:menu.file", "文件", "file", []p.ID{"prg:file.new", "prg:file.open", "prg:file.save", "prg:file.save-as", "prg:file.location", "prg:recent"}},
-		{"prg:menu.edit", "编辑", "pencil", []p.ID{"prg:editor.undo", "prg:editor.redo", "prg:editor.select-all", "prg:graph.node.edit", "prg:editor.delete-selection", "prg:workbench.search"}},
-		{"prg:menu.graph", "图形", "layers", []p.ID{"prg:object.create", "prg:relation.create", "prg:layout.align-bottom", "prg:tree.layout-down", "prg:text.toggle-width", "prg:graph.edge.reverse", "prg:section.collapse", "prg:red", "prg:blue"}},
+		{"prg:menu.edit", "编辑", "pencil", []p.ID{"prg:editor.undo", "prg:editor.redo", "prg:editor.select-all", "prg:graph.node.edit", "prg:workbench.properties", "prg:graph.toggle-lock", "prg:editor.delete-selection", "prg:workbench.search"}},
+		{"prg:menu.graph", "图形", "layers", []p.ID{"prg:workbench.create", "prg:object.create", "prg:relation.create", "prg:layout.align-bottom", "prg:tree.layout-down", "prg:text.toggle-width", "prg:graph.edge.reverse", "prg:section.collapse", "prg:red", "prg:blue"}},
 		{"prg:menu.view", "视图", "window", []p.ID{"prg:workbench.commands", "prg:camera.fit-selection", "prg:camera.reset", "prg:workbench.pen", "prg:workbench.split", "prg:workbench.new-window", "prg:workbench.settings"}},
 	} {
 		stop, err = menus.Menus.Register("prg", def.id, m.Definition{Surface: m.Bar, Title: def.title, Items: def.items})
@@ -153,7 +161,7 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 	}
 	for id, menu := range map[p.ID]m.Definition{
 		win.Setup.Bar:   {Surface: m.Bar, Items: bar},
-		win.Setup.Popup: {Surface: m.Popup, Items: []p.ID{"prg:object.create", "prg:graph.node.edit", "prg:layout.align-bottom", "prg:tree.layout-down", "prg:menu.graph", "prg:editor.delete-selection", "prg:camera.fit-selection"}},
+		win.Setup.Popup: {Surface: m.Popup, Items: []p.ID{"prg:object.create", "prg:graph.node.edit", "prg:workbench.properties", "prg:graph.toggle-lock", "prg:layout.align-bottom", "prg:tree.layout-down", "prg:menu.graph", "prg:editor.delete-selection", "prg:camera.fit-selection"}},
 		win.Setup.Pie:   {Surface: m.Pie, Radius: 146, Items: []p.ID{"prg:object.create", "prg:red", "prg:graph.node.edit", "prg:blue", "prg:layout.align-bottom", "prg:editor.delete-selection", "prg:editor.undo", "prg:camera.fit-selection"}},
 	} {
 		stop, err = menus.Menus.Register("prg", id, menu)
@@ -163,7 +171,7 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		}
 		group.Add(stop)
 	}
-	for _, id := range []p.ID{"prg:file.open", "prg:file.save", "prg:editor.undo", "prg:editor.redo", "prg:object.create", "prg:workbench.pen", "prg:camera.fit-selection", "prg:layout.align-bottom"} {
+	for _, id := range []p.ID{"prg:file.open", "prg:file.save", "prg:editor.undo", "prg:editor.redo", "prg:workbench.create", "prg:workbench.pen", "prg:camera.fit-selection", "prg:layout.align-bottom"} {
 		win.Setup.Toolbar = append(win.Setup.Toolbar, p.Action{Command: id})
 	}
 	return group.Close, nil

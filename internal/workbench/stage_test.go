@@ -9,8 +9,43 @@ import (
 	"github.com/graphif/project-graph/builtin/presentation"
 	e "github.com/graphif/project-graph/internal/editor"
 	g "github.com/graphif/project-graph/internal/graph"
+	p "github.com/graphif/project-graph/internal/platform"
 	w "github.com/graphif/project-graph/internal/workbench"
 )
+
+func TestNativePrefixDeadline(t *testing.T) {
+	c := new(e.Catalog)
+	stop, err := objects.Register(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	v := e.New(c, g.New(c.Types))
+	defer v.Close()
+	create := p.Action{Command: "prg:object.create", Args: p.Args{"text": "短序列"}}
+	if err := v.Bind([]p.Binding{{Key: "x", Action: create}, {Key: "x y", Action: create}}, 500*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	stage := w.NewStage(v, func(err error) { t.Error(err) })
+	tt := ui.NewTester(stage.Show, 640, 480)
+	defer tt.Close()
+	tt.ClickAt(ui.Point{X: 200, Y: 100})
+	tt.Key(0, ui.KeyX)
+	tt.Advance(200 * time.Millisecond)
+	if v.Doc.Len() != 0 || len(v.Keys.Pending) == 0 {
+		t.Fatal("short sequence executed too soon")
+	}
+	tt.Advance(500 * time.Millisecond)
+	if v.Doc.Len() != 1 || len(v.Keys.Pending) != 0 {
+		t.Fatal("short sequence missed deadline")
+	}
+	tt.Key(0, ui.KeyX)
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(time.Second)
+	if v.Doc.Len() != 1 {
+		t.Fatal("stale timer fired after Escape")
+	}
+}
 
 func TestNativeStage(t *testing.T) {
 	c := new(e.Catalog)

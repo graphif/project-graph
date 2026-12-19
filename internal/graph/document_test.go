@@ -1,9 +1,52 @@
 package graph_test
 
 import (
-	g "github.com/graphif/project-graph/internal/graph"
 	"testing"
+
+	g "github.com/graphif/project-graph/internal/graph"
 )
+
+func TestObjectAndAttachmentShareHistory(t *testing.T) {
+	var types g.Types
+	if _, err := types.Register("ext", g.Type{ID: "ext:photo", Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	d := g.New(&types)
+	peer, err := g.Load(&types, d.Snapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "assets/photo.png"
+	o, _ := types.Create("ext:photo", g.Point{})
+	o.Properties.Set("asset", name)
+	data := []byte("pixels")
+	if err := d.Edit(func(tx *g.Tx) error { tx.Put(o); return tx.SetFile(name, data) }); err != nil {
+		t.Fatal(err)
+	}
+	data[0] = 'x'
+	if string(d.File(name)) != "pixels" || !d.History(false) || d.Len() != 0 || d.File(name) != nil || !d.History(true) {
+		t.Fatal("undo or file ownership")
+	}
+	if err := d.Edit(func(tx *g.Tx) error { o.Parent = o.ID; tx.Put(o); return tx.SetFile(name, nil) }); err == nil || string(d.File(name)) != "pixels" || d.Revision() != 3 {
+		t.Fatal("atomic rollback")
+	}
+	sets, ok := d.Since(0)
+	if !ok || len(sets) != 3 {
+		t.Fatal("journal")
+	}
+	for _, cs := range sets {
+		if err := peer.Receive(cs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sets[2].Files[0].After[0] = 'x'
+	if peer.Len() != 1 || string(peer.File(name)) != "pixels" || string(d.File(name)) != "pixels" {
+		t.Fatal("journal aliases document")
+	}
+	if err := peer.Edit(func(tx *g.Tx) error { return tx.SetFile("../name", data) }); err == nil {
+		t.Fatal("invalid path")
+	}
+}
 
 func TestTransaction(t *testing.T) {
 	var types g.Types

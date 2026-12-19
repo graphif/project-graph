@@ -76,7 +76,7 @@ func (w *Window) preferences(panel ui.Element) {
 					}
 					pick := ui.NewSignal(selected)
 					choices := []string{"禁用", "每次询问"}
-					for _, key := range w.Editor.Presets.IDs() {
+					for _, key := range w.presets(strings.HasPrefix(b.Gesture, "secondary.")) {
 						choices = append(choices, string(key))
 					}
 					field("plus", name, func() { ui.Select(pick, choices).Label(name) })

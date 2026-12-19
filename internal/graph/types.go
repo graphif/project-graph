@@ -142,6 +142,8 @@ type Type struct {
 	TextKey    string
 	Allows     func(Object, ID) bool
 	Port       func(Object, Point, bool) (Point, bool)
+	Directions func(Object, Rect, Rect) (Point, Point)
+	Envelope   func(Object, Rect) Rect
 	Resize     func(Object, Rect) (Rect, error)
 	Connect    func([]Object, Object) error
 	Interior   func(Object, Point) bool
@@ -229,6 +231,24 @@ func (t *Types) Port(o Object) func(Object, Point, bool) (Point, bool) {
 		return nil
 	}
 	return def.Port
+}
+func (t *Types) Directions(o Object, a, b Rect) (Point, Point) {
+	t.mu.RLock()
+	def := t.resolved[o.Type]
+	t.mu.RUnlock()
+	if def.Version == o.Version && def.Directions != nil {
+		return def.Directions(o, a, b)
+	}
+	return b.Center(), a.Center()
+}
+func (t *Types) Envelope(o Object, bounds Rect) Rect {
+	t.mu.RLock()
+	def := t.resolved[o.Type]
+	t.mu.RUnlock()
+	if def.Version == o.Version && def.Envelope != nil {
+		return def.Envelope(o, bounds)
+	}
+	return bounds
 }
 func (t *Types) IDs() []ID {
 	t.mu.RLock()
@@ -364,6 +384,12 @@ func flatten(defs map[ID]*Type) (map[ID]Type, error) {
 			}
 			if d.Port == nil {
 				d.Port = parent.Port
+			}
+			if d.Directions == nil {
+				d.Directions = parent.Directions
+			}
+			if d.Envelope == nil {
+				d.Envelope = parent.Envelope
 			}
 			if d.Resize == nil {
 				d.Resize = parent.Resize

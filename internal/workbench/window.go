@@ -14,6 +14,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/graphif/project-graph/internal/base"
+	e "github.com/graphif/project-graph/internal/editor"
 	"github.com/graphif/project-graph/internal/extension"
 	p "github.com/graphif/project-graph/internal/platform"
 	d "github.com/graphif/project-graph/internal/platform/documents"
@@ -42,6 +43,8 @@ type Window struct {
 	query                       *ui.Signal[string]
 	overlay                     m.Overlay
 	closing                     *ui.Signal[*Tab]
+	creating                    *ui.Signal[*creation]
+	inspector                   *ui.Signal[*inspection]
 	timer                       *time.Timer
 	quitting                    bool
 	barState                    string
@@ -56,6 +59,8 @@ func NewWindow(w *Workspace, setup Setup) *Window {
 	win.overlay = m.Overlay{Session: ui.NewSignal[*m.Session](nil), Hover: ui.NewSignal(-1), Confirm: win.confirm, Cancel: win.cancelMenu}
 	w.Report = win.report
 	win.extensions = ui.NewSignal(false)
+	win.creating = ui.NewSignal[*creation](nil)
+	win.inspector = ui.NewSignal[*inspection](nil)
 	win.loaded = ui.NewSignal(false)
 	win.Host = &extension.Host{Catalog: w.Editor, Changed: win.reload}
 	w.Changed = win.refresh
@@ -88,7 +93,18 @@ func (w *Window) attach(stage *Stage) {
 		}
 		return true
 	}
-	stage.View.Ask = func(name string) { w.Quick("> ") }
+	stage.View.Ask = func(plan *e.Plan) {
+		if plan.Ask {
+			w.choosePreset(stage, plan)
+			return
+		}
+		preset, ok := w.Editor.Presets.Get(p.ID(plan.Action.Args["preset"]))
+		if !ok {
+			w.report(fmt.Errorf("预设已卸载"))
+			return
+		}
+		w.chooseAttachment(stage, plan, preset)
+	}
 }
 func (w *Window) refresh() {
 	t := w.Current
@@ -322,6 +338,8 @@ func (w *Window) Show() {
 	})
 	w.overlay.Show()
 	w.dialogs()
+	ui.DialogFor(w.creating, w.presetDialog)
+	ui.DialogFor(w.inspector, w.propertyDialog)
 	ui.Dialog(w.extensions, w.extensionPanel)
 	w.schedule()
 }

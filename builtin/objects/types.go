@@ -21,10 +21,18 @@ const (
 	Arc      g.ID = "prg:edge.arc"
 	Spline   g.ID = "prg:edge.catmull-rom"
 	Multiple g.ID = "prg:edge.multi-target"
+	Image    g.ID = "prg:node.image"
+	SVG      g.ID = "prg:node.svg"
+	Media    g.ID = "prg:node.media"
 )
 
 func fixed(w, h float64) func(g.Object) g.Rect {
-	return func(o g.Object) g.Rect { return g.Rect{o.Bounds[0], o.Bounds[1], w, h} }
+	return func(o g.Object) g.Rect {
+		if o.Bounds[2] > 1 && o.Bounds[3] > 1 {
+			return o.Bounds
+		}
+		return g.Rect{o.Bounds[0], o.Bounds[1], w, h}
+	}
 }
 func measure(o g.Object) g.Rect {
 	font := max(6, min(512, o.Properties.Number("fontSize", 32)))
@@ -75,9 +83,11 @@ func props(fields map[string]string) g.Props {
 }
 func types() []g.Type {
 	defs := []g.Type{
-		{ID: "prg:object", Version: 1, Caps: map[g.ID]bool{e.Selectable: true, e.Styleable: true, "prg:exportable": true}, Schema: map[string]string{"color": "string", "details": "string", "locked": "boolean"}, Allows: func(o g.Object, cap g.ID) bool { return cap == e.Selectable || !o.Properties.Flag("locked") }},
+		{ID: "prg:object", Version: 1, Caps: map[g.ID]bool{e.Selectable: true, e.Styleable: true, "prg:lockable": true, "prg:exportable": true}, Schema: map[string]string{"color": "string", "details": "string", "locked": "boolean", "tags": "array"}, Allows: func(o g.Object, cap g.ID) bool {
+			return cap == e.Selectable || cap == "prg:lockable" || !o.Properties.Flag("locked")
+		}},
 		{ID: "prg:entity", Parent: "prg:object", Version: 1, Caps: map[g.ID]bool{e.Movable: true, e.Containable: true, e.Resizable: true}},
-		{ID: "prg:node", Parent: "prg:entity", Version: 1, Caps: map[g.ID]bool{e.Connectable: true, e.Editable: true}, TextKey: "text", Schema: map[string]string{"text": "string"}, Port: port, Measure: fixed(240, 140), Renderer: "prg:render.node"},
+		{ID: "prg:node", Parent: "prg:entity", Version: 1, Caps: map[g.ID]bool{e.Connectable: true, e.Editable: true}, TextKey: "text", Schema: map[string]string{"text": "string", "stroke": "string", "borderStyle": "string"}, Port: port, Measure: fixed(240, 140), Renderer: "prg:render.node"},
 		{ID: Text, Parent: "prg:node", Version: 1, Title: "文本节点", Caps: map[g.ID]bool{e.WidthMode: true}, Schema: map[string]string{"width": "number", "fontSize": "number"}, Defaults: g.Props{"fontSize": json.RawMessage("32")}, Measure: measure, Resize: func(o g.Object, r g.Rect) (g.Rect, error) {
 			if err := o.Properties.Put("width", max(40, r[2])); err != nil {
 				return r, err
@@ -90,12 +100,19 @@ func types() []g.Type {
 			return !o.Properties.Flag("collapsed") && p.Y > o.Bounds[1]+48 && o.Bounds.Expand(-5).Contains(p)
 		}},
 		{ID: Ink, Parent: "prg:entity", Version: 1, Title: "画笔", Renderer: "prg:render.node", Schema: map[string]string{"points": "array"}},
-		{ID: "prg:association", Parent: "prg:object", Version: 1, Caps: map[g.ID]bool{e.Editable: true}, TextKey: "text", Renderer: "prg:render.edge", Schema: map[string]string{"text": "string", "route": "string", "arrow": "string", "strokeWidth": "number"}, Defaults: props(map[string]string{"route": "curve", "arrow": "end"}), Check: func(o g.Object) error {
-			if len(o.Ends) < 2 {
-				return fmt.Errorf("连线缺少端点")
-			}
-			return nil
-		}},
+		{ID: "prg:association", Parent: "prg:object", Version: 1, Caps: map[g.ID]bool{e.Editable: true}, TextKey: "text", Renderer: "prg:render.edge", Directions: edgeDirections, Envelope: edgeEnvelope,
+			Schema: map[string]string{"text": "string", "route": "string", "arrow": "string", "strokeWidth": "number", "endpoint": "string", "offset": "number", "tension": "number", "alpha": "number", "controls": "array", "textPosition": "number", "lineType": "string"}, Defaults: props(map[string]string{"route": "curve", "arrow": "end"}), Check: func(o g.Object) error {
+				if len(o.Ends) < 2 {
+					return fmt.Errorf("连线缺少端点")
+				}
+				if raw := o.Properties["controls"]; raw != nil {
+					var points []g.Point
+					if json.Unmarshal(raw, &points) != nil || len(points) > 256 {
+						return fmt.Errorf("样条控制点无效")
+					}
+				}
+				return nil
+			}},
 		{ID: Line, Parent: "prg:association", Title: "普通连线", Version: 1, Caps: map[g.ID]bool{e.Adjustable: true}},
 		{ID: Arc, Parent: "prg:association", Title: "圆弧连线", Version: 1, Defaults: props(map[string]string{"route": "arc"})},
 		{ID: Spline, Parent: "prg:association", Title: "样条连线", Version: 1, Defaults: props(map[string]string{"route": "spline"})},
@@ -106,7 +123,17 @@ func types() []g.Type {
 		id         g.ID
 		title, key string
 	}{{"prg:node.image", "图片", "asset"}, {"prg:node.media", "媒体", "asset"}, {"prg:node.svg", "SVG", "asset"}, {"prg:node.url", "网址", "url"}, {"prg:node.latex", "LaTeX", "formula"}, {"prg:node.reference", "引用块", "reference"}, {"prg:node.extension", "扩展实体", "text"}} {
-		defs = append(defs, g.Type{ID: kind.id, Parent: "prg:node", Title: kind.title, Version: 1, TextKey: kind.key, Schema: map[string]string{kind.key: "string"}, Defaults: props(map[string]string{"text": kind.title})})
+		def := g.Type{ID: kind.id, Parent: "prg:node", Title: kind.title, Version: 1, TextKey: kind.key, Schema: map[string]string{kind.key: "string"}, Defaults: props(map[string]string{"text": kind.title})}
+		if kind.key == "asset" {
+			def.TextKey = "text"
+			def.Resize = func(o g.Object, box g.Rect) (g.Rect, error) {
+				if o.Bounds[2] > 0 {
+					box[3] = max(1, box[2]*o.Bounds[3]/o.Bounds[2])
+				}
+				return box, nil
+			}
+		}
+		defs = append(defs, def)
 	}
 	return defs
 }
@@ -133,7 +160,22 @@ func Register(c *e.Catalog) (p.Release, error) {
 		if def.ID == Spline {
 			name = "spline"
 		}
-		release, err := c.Presets.Register("prg", g.ID("prg:create."+name), e.Preset{Type: def.ID, Title: def.Title, Edit: def.ID != Point && def.Parent != "prg:association"})
+		preset := e.Preset{Type: def.ID, Title: def.Title, Relation: def.Parent == "prg:association"}
+		switch def.ID {
+		case Image:
+			preset.Extensions = []string{"png", "jpeg", "jpg", "webp", "bmp", "gif"}
+			preset.Image = true
+		case SVG:
+			preset.Extensions = []string{"svg"}
+			preset.Image = true
+		case Media:
+			preset.Extensions = []string{"mp3", "wav", "ogg", "m4a", "mp4", "webm", "mov"}
+		}
+		if len(preset.Extensions) > 0 {
+			preset.AssetKey = "asset"
+		}
+		preset.Edit = def.ID != Point && !preset.Relation && preset.AssetKey == ""
+		release, err := c.Presets.Register("prg", g.ID("prg:create."+name), preset)
 		if err != nil {
 			group.Close()
 			return nil, err
@@ -170,6 +212,10 @@ func Register(c *e.Catalog) (p.Release, error) {
 		return nil, err
 	}
 	group.Add(pen)
+	if err := registerEditors(c, &group); err != nil {
+		group.Close()
+		return nil, err
+	}
 	if err := commands(c, &group); err != nil {
 		group.Close()
 		return nil, err

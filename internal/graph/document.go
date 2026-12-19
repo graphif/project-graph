@@ -1,12 +1,15 @@
 package graph
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"io/fs"
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -48,7 +51,14 @@ type ChangeSet struct {
 	Document string
 	Revision uint64
 	Changes  []Change
+	Files    []FileChange
 	External bool
+}
+
+// A nil value represents absence. A non-nil zero-length file is valid.
+type FileChange struct {
+	Name          string
+	Before, After []byte
 }
 type Document struct {
 	mu              sync.RWMutex
@@ -63,7 +73,8 @@ type Document struct {
 	log             []ChangeSet
 	files           map[string][]byte
 	manifest        Props
-	undo, redo      [][]Change
+	undo, redo      []ChangeSet
+	fileRevision    uint64
 	subscribers     map[chan uint64]bool
 }
 
@@ -123,6 +134,11 @@ func (d *Document) File(name string) []byte {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	return slices.Clone(d.files[name])
+}
+func (d *Document) FileRevision() uint64 {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.fileRevision
 }
 func (d *Document) index(o Object, add bool) {
 	update := func(id string) {
@@ -184,7 +200,20 @@ type Tx struct {
 	doc    *Document
 	writes map[string]Object
 	ids    []string
+	files  map[string][]byte
 }
+
+func (tx *Tx) SetFile(name string, data []byte) error {
+	if !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, "\\:\x00") {
+		return fmt.Errorf("无效附件名 %q", name)
+	}
+	if tx.files == nil {
+		tx.files = map[string][]byte{}
+	}
+	tx.files[name] = slices.Clone(data)
+	return nil
+}
+func sameFile(a, b []byte) bool { return (a == nil) == (b == nil) && bytes.Equal(a, b) }
 
 func (tx *Tx) Get(id string) (Object, bool) {
 	o, ok := tx.writes[id]
@@ -297,12 +326,22 @@ func (d *Document) apply(expected uint64, check, external bool, fn func(*Tx) err
 		}
 		changes = append(changes, Change{old, next})
 	}
-	if len(changes) == 0 {
+	cs := ChangeSet{Document: d.id, Changes: changes, External: external}
+	for _, name := range slices.Sorted(maps.Keys(tx.files)) {
+		old, next := d.files[name], tx.files[name]
+		if !sameFile(old, next) {
+			cs.Files = append(cs.Files, FileChange{Name: name, Before: old, After: next})
+		}
+	}
+	if len(changes) == 0 && len(cs.Files) == 0 {
+		if external {
+			return fmt.Errorf("外部变化集未产生变更")
+		}
 		return nil
 	}
-	d.replay(changes, false)
+	d.replay(cs, false)
 	if err := d.validate(tx.writes, !external); err != nil {
-		d.replay(changes, true)
+		d.replay(cs, true)
 		return err
 	}
 	for _, c := range changes {
@@ -314,18 +353,32 @@ func (d *Document) apply(expected uint64, check, external bool, fn func(*Tx) err
 	if external {
 		d.undo = nil
 	} else {
-		d.undo = append(d.undo, changes)
+		d.undo = append(d.undo, cs)
 	}
 	if len(d.undo) > 256 {
-		d.undo[0] = nil
+		d.undo[0] = ChangeSet{}
 		d.undo = d.undo[1:]
 	}
 	d.redo = nil
-	d.notify(changes, external)
+	d.notify(cs)
 	return nil
 }
-func (d *Document) replay(changes []Change, reverse bool) {
-	for _, c := range changes {
+func (d *Document) replay(cs ChangeSet, reverse bool) {
+	for _, f := range cs.Files {
+		data := f.After
+		if reverse {
+			data = f.Before
+		}
+		if data == nil {
+			delete(d.files, f.Name)
+			continue
+		}
+		if d.files == nil {
+			d.files = map[string][]byte{}
+		}
+		d.files[f.Name] = data
+	}
+	for _, c := range cs.Changes {
 		src, dst := c.Before, c.After
 		if reverse {
 			src, dst = dst, src
@@ -339,13 +392,17 @@ func (d *Document) replay(changes []Change, reverse bool) {
 		}
 	}
 }
-func (d *Document) notify(changes []Change, external bool) {
+func (d *Document) notify(cs ChangeSet) {
 	d.revision++
+	cs.Revision = d.revision
+	if len(cs.Files) > 0 {
+		d.fileRevision = d.revision
+	}
 	if len(d.log) >= 64 {
 		d.log[0] = ChangeSet{}
 		d.log = d.log[1:]
 	}
-	d.log = append(d.log, ChangeSet{Document: d.id, Revision: d.revision, Changes: changes, External: external})
+	d.log = append(d.log, cs)
 	for c := range d.subscribers {
 		select {
 		case <-c:
@@ -366,17 +423,21 @@ func (d *Document) History(redo bool) bool {
 	}
 	i := len(*from) - 1
 	cs := (*from)[i]
-	(*from)[i] = nil
+	(*from)[i] = ChangeSet{}
 	*from = (*from)[:i]
 	*to = append(*to, cs)
 	d.replay(cs, !redo)
 	if !redo {
-		cs = slices.Clone(cs)
-		for i := range cs {
-			cs[i].Before, cs[i].After = cs[i].After, cs[i].Before
+		cs.Changes = slices.Clone(cs.Changes)
+		for i, c := range cs.Changes {
+			cs.Changes[i].Before, cs.Changes[i].After = c.After, c.Before
+		}
+		cs.Files = slices.Clone(cs.Files)
+		for i, f := range cs.Files {
+			cs.Files[i].Before, cs.Files[i].After = f.After, f.Before
 		}
 	}
-	d.notify(cs, false)
+	d.notify(cs)
 	return true
 }
 func (d *Document) CanUndo(redo bool) bool {
@@ -397,6 +458,11 @@ func (d *Document) Since(revision uint64) ([]ChangeSet, bool) {
 	}
 	out := slices.Clone(d.log[len(d.log)-int(d.revision-revision):])
 	for i, cs := range out {
+		out[i].Files = slices.Clone(cs.Files)
+		for j, f := range cs.Files {
+			out[i].Files[j].Before = slices.Clone(f.Before)
+			out[i].Files[j].After = slices.Clone(f.After)
+		}
 		out[i].Changes = make([]Change, len(cs.Changes))
 		for j, c := range cs.Changes {
 			out[i].Changes[j] = Change{Before: c.Before.Clone(), After: c.After.Clone()}
@@ -406,10 +472,18 @@ func (d *Document) Since(revision uint64) ([]ChangeSet, bool) {
 }
 
 func (d *Document) Receive(cs ChangeSet) error {
-	if cs.Document != d.id || cs.Revision == 0 || len(cs.Changes) == 0 {
+	if cs.Document != d.id || cs.Revision == 0 || len(cs.Changes) == 0 && len(cs.Files) == 0 {
 		return fmt.Errorf("无效变化集")
 	}
 	return d.apply(cs.Revision-1, true, true, func(tx *Tx) error {
+		for _, f := range cs.Files {
+			if _, duplicate := tx.files[f.Name]; duplicate || !sameFile(d.files[f.Name], f.Before) {
+				return fmt.Errorf("附件冲突 %s", f.Name)
+			}
+			if err := tx.SetFile(f.Name, f.After); err != nil {
+				return err
+			}
+		}
 		for _, c := range cs.Changes {
 			id := c.ID()
 			if id == "" || c.Before.ID != "" && c.Before.ID != id {
