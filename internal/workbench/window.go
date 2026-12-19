@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"runtime"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/graphif/project-graph/internal/base"
+	"github.com/graphif/project-graph/internal/extension"
 	p "github.com/graphif/project-graph/internal/platform"
 	d "github.com/graphif/project-graph/internal/platform/documents"
 	m "github.com/graphif/project-graph/internal/workbench/menus"
@@ -24,6 +26,8 @@ type Setup struct {
 	LocalURI        func(string) (base.URI, error)
 	NewWindow       func()
 	Persist         func(Options) error
+	Example         fs.FS
+	Package         func(string) (fs.FS, func() error, error)
 }
 type Window struct {
 	*Workspace
@@ -41,12 +45,19 @@ type Window struct {
 	timer                       *time.Timer
 	quitting                    bool
 	barState                    string
+	Host                        *extension.Host
+	extensions                  *ui.Signal[bool]
+	loaded                      *ui.Signal[bool]
+	unload                      p.Release
 }
 
 func NewWindow(w *Workspace, setup Setup) *Window {
 	win := &Window{Workspace: w, Setup: setup, current: ui.NewSignal[*Tab](nil), list: ui.NewSignal(0), split: ui.NewSignal(false), message: ui.NewSignal(""), status: ui.NewSignal(""), palette: ui.NewSignal(false), settings: ui.NewSignal(false), location: ui.NewSignal(false), query: ui.NewSignal(""), closing: ui.NewSignal[*Tab](nil)}
 	win.overlay = m.Overlay{Session: ui.NewSignal[*m.Session](nil), Hover: ui.NewSignal(-1), Confirm: win.confirm, Cancel: win.cancelMenu}
 	w.Report = win.report
+	win.extensions = ui.NewSignal(false)
+	win.loaded = ui.NewSignal(false)
+	win.Host = &extension.Host{Catalog: w.Editor, Changed: win.reload}
 	w.Changed = win.refresh
 	w.Attach = win.attach
 	return win
@@ -251,6 +262,10 @@ func (w *Window) Show() {
 			w.timer.Stop()
 		}
 		w.Changed = nil
+		w.Host.Changed = nil
+		if w.unload != nil {
+			w.unload()
+		}
 		for _, tab := range slices.Clone(w.Tabs) {
 			w.Close(tab, true)
 		}
@@ -268,6 +283,7 @@ func (w *Window) Show() {
 			m.Button("新建工程", "plus", true, func() { w.report(w.New(context.Background())) })
 			ui.Spacer()
 			m.Button("命令面板", "search", false, func() { w.Quick("> ") })
+			m.Button("扩展", "extension", true, func() { w.extensions.Set(true) })
 			m.Button("设置", "settings", true, w.Settings)
 		})
 		ui.Divider()
@@ -306,5 +322,6 @@ func (w *Window) Show() {
 	})
 	w.overlay.Show()
 	w.dialogs()
+	ui.Dialog(w.extensions, w.extensionPanel)
 	w.schedule()
 }

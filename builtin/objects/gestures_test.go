@@ -20,7 +20,7 @@ func newView(t *testing.T) *e.View {
 		}
 		t.Cleanup(stop)
 	}
-	v := e.New(c, g.New(&c.Types))
+	v := e.New(c, g.New(c.Types))
 	t.Cleanup(v.Close)
 	if err := v.Bind(nil, 800*time.Millisecond); err != nil {
 		t.Fatal(err)

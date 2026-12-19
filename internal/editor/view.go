@@ -53,7 +53,7 @@ type Interaction interface {
 type Layout func(context.Context, []g.Object) (map[string]Rect, error)
 type Motion func(float64) float64
 type Catalog struct {
-	Types    g.Types
+	Types    *g.Types
 	Commands p.Commands
 	Render   r.Registry
 	Presets  p.Registry[Preset]

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -22,6 +23,7 @@ import (
 	r "github.com/graphif/project-graph/internal/platform/resources"
 	w "github.com/graphif/project-graph/internal/workbench"
 	m "github.com/graphif/project-graph/internal/workbench/menus"
+	"github.com/graphif/project-graph/sdk/mindmap"
 )
 
 type desktop struct {
@@ -71,7 +73,7 @@ func newDesktop(dir string) (*desktop, error) {
 	if _, err := objects.Register(catalog); err != nil {
 		return nil, err
 	}
-	svc := &d.Service{Resources: store, Types: &catalog.Types, Default: "prg:format.prg"}
+	svc := &d.Service{Resources: store, Types: catalog.Types, Default: "prg:format.prg"}
 	if _, err := svc.Formats.Register("prg", svc.Default, d.Codec{Name: "Project Graph", MediaType: documentio.MediaType, Extension: "prg", Format: documentio.PRG{}}); err != nil {
 		return nil, err
 	}
@@ -106,7 +108,7 @@ func (a *desktop) persist(opts w.Options) error {
 }
 func (a *desktop) window() (*w.Window, p.Release, error) {
 	var group p.Group
-	c := new(e.Catalog)
+	c := &e.Catalog{Types: a.documents.Types}
 	for _, register := range []func(*e.Catalog) (p.Release, error){objects.Register, presentation.Register} {
 		stop, err := register(c)
 		if err != nil {
@@ -116,7 +118,13 @@ func (a *desktop) window() (*w.Window, p.Release, error) {
 		group.Add(stop)
 	}
 	space := &w.Workspace{Editor: c, Menus: &m.Catalog{Commands: &c.Commands}, Documents: a.documents, Options: a.options, Draft: func(id string) base.URI { u, _ := base.NewURI("draft", "", "/"+id+".prg"); return u }}
-	win := w.NewWindow(space, w.Setup{LocalURI: filesystem.URI, NewWindow: a.open, Persist: a.persist})
+	win := w.NewWindow(space, w.Setup{LocalURI: filesystem.URI, NewWindow: a.open, Persist: a.persist, Example: mindmap.Files, Package: func(path string) (fs.FS, func() error, error) {
+		root, err := os.OpenRoot(path)
+		if err != nil {
+			return nil, nil, err
+		}
+		return root.FS(), root.Close, nil
+	}})
 	stop, err := presentation.RegisterWorkbench(win)
 	if err != nil {
 		group.Close()

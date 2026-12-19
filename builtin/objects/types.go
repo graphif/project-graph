@@ -113,11 +113,16 @@ func types() []g.Type {
 func Register(c *e.Catalog) (p.Release, error) {
 	var group p.Group
 	defs := types()
-	stop, err := c.Types.Register("prg", defs...)
-	if err != nil {
-		return nil, err
+	if c.Types == nil {
+		c.Types = new(g.Types)
 	}
-	group.Add(stop)
+	if _, registered := c.Types.Resolve("prg:object"); !registered {
+		stop, err := c.Types.Register("prg", defs...)
+		if err != nil {
+			return nil, err
+		}
+		group.Add(stop)
+	}
 	for _, def := range defs {
 		if def.Title == "" || def.ID == Ink {
 			continue

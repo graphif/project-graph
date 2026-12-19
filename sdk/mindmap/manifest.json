@@ -1,0 +1,17 @@
+{
+  "id": "mindmap",
+  "name": "思维导图",
+  "version": "1.0.0",
+  "engine": "^1.0.0",
+  "entry": "layout.wasm.hex",
+  "permissions": ["graph.layout"],
+  "contributes": {
+    "objectTypes": [{"id":"mindmap:topic","parent":"prg:node.text","version":1,"renderer":"mindmap:topic","schema":{"tags":"array"},"defaults":{"text":"新主题","tags":[]}}],
+    "creationPresets": [{"id":"mindmap:create.topic","type":"mindmap:topic","title":"创建思维导图主题","edit":true}],
+    "renderers": [{"id":"mindmap:topic","fill":"#cce8db","stroke":"#247057","textKey":"text","radius":28}],
+    "commands": [{"id":"mindmap:layout.tree","title":"思维导图布局","export":"layout","when":"prg:selection.count > 0"}],
+    "keybindings": [{"command":"mindmap:layout.tree","key":"mod+alt+l","when":"prg:editor.focus"}],
+    "lodPolicies": [{"id":"mindmap:lod.semantic","title":"语义层级","thresholds":[4,8,14,48]}],
+    "views": [{"id":"mindmap:options","title":"思维导图布局","command":"mindmap:layout.tree","fields":[{"id":"spacing","label":"节点间距","type":"numberInput","value":"80"},{"id":"direction","label":"方向","type":"select","value":"向右","options":["向右","向下"]}]}]
+  }
+}

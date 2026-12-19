@@ -24,7 +24,7 @@ func TestNativeStage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stop()
-	v := e.New(c, g.New(&c.Types))
+	v := e.New(c, g.New(c.Types))
 	defer v.Close()
 	if err := v.Bind(nil, time.Second); err != nil {
 		t.Fatal(err)
