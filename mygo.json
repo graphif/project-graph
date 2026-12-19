@@ -1,0 +1,6 @@
+{
+  "name": "Project Graph",
+  "identifier": "io.github.graphif.projectgraph",
+  "version": "0.1.0",
+  "main": "./cmd/project-graph"
+}
