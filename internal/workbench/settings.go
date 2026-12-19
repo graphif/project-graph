@@ -143,21 +143,53 @@ func (w *Window) preferences(panel ui.Element) {
 			case 2:
 				command := ui.NewSignal("")
 				keys := ui.NewSignal("")
+				condition := ui.NewSignal("")
+				params := ui.NewSignal("{}")
+				disabled := ui.NewSignal(false)
+				continuous := ui.NewSignal(false)
 				var commands []string
 				for _, id := range w.Editor.Commands.IDs() {
 					commands = append(commands, string(id))
 				}
 				field("commands", "命令", func() { ui.Select(command, commands).Label("绑定命令") })
 				field("keyboard", "序列", func() { ui.TextInput(keys).Placeholder("ctrl+k ctrl+c").Label("绑定按键").Style(s.Width(260)) })
+				field("pencil", "参数 JSON", func() { ui.TextInput(params).Label("快捷键参数").Style(s.Width(260)) })
+				field("select", "生效条件", func() { ui.TextInput(condition).Label("快捷键条件").Style(s.Width(260)) })
+				field("clock", "按住时持续执行", func() { ui.Switch(continuous, "").Label("持续绑定") })
+				field("lock", "禁用此按键", func() { ui.Switch(disabled, "").Label("禁用按键") })
 				m.Button("添加快捷键", "plus", false, func() {
-					if command.Peek() != "" && keys.Peek() != "" {
-						opt.Keys = append(opt.Keys, p.Binding{Key: keys.Peek(), Action: p.Action{Command: p.ID(command.Peek())}})
-						refresh()
+					b := p.Binding{Key: keys.Peek(), Condition: condition.Peek(), Disabled: disabled.Peek(), Continuous: continuous.Peek(), Action: p.Action{Command: p.ID(command.Peek())}}
+					if err := json.Unmarshal([]byte(params.Peek()), &b.Args); err != nil {
+						w.report(err)
+						return
 					}
+					if _, err := p.NewKeys([]p.Binding{b}, 0); err != nil {
+						w.report(err)
+						return
+					}
+					if !b.Disabled {
+						cmd, ok := w.Editor.Commands.Get(b.Command)
+						if !ok || b.Continuous && cmd.Hold == nil || !b.Continuous && cmd.Run == nil && len(cmd.Macro) == 0 {
+							w.report(fmt.Errorf("请选择支持该触发方式的命令"))
+							return
+						}
+						if cmd.Validate != nil {
+							if err := cmd.Validate(b.Args); err != nil {
+								w.report(err)
+								return
+							}
+						}
+					}
+					opt.Keys = append(opt.Keys, b)
+					refresh()
 				})
 				ui.DynamicOn(version.Get, func(_ int) {
 					for i, b := range opt.Keys {
-						field("keyboard", b.Key+"   "+string(b.Command), func() {
+						desc := string(b.Command)
+						if b.Disabled {
+							desc = "已禁用"
+						}
+						field("keyboard", b.Key+"   "+desc, func() {
 							m.Button("移除绑定", "trash", true, func() { opt.Keys = slices.Delete(opt.Keys, i, i+1); refresh() })
 						})
 					}

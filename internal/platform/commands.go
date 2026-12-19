@@ -158,6 +158,8 @@ type Action struct {
 }
 type Invocation struct {
 	Source, Document, Editor string
+	Trigger                  string
+	Keys                     *Keys
 	Selection                []string
 	Scope                    *Scope
 	Target                   any

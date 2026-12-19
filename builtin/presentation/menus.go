@@ -54,12 +54,14 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 	win.Setup.Bar = "prg:menu.bar"
 	win.Setup.Popup = "prg:menu.context"
 	win.Setup.Pie = "prg:menu.pie"
+	win.Setup.TabMenu = "prg:menu.tab"
 	for _, item := range []struct {
 		id               p.ID
 		title, icon, key string
 		run              func(p.Args) error
 	}{
 		{"prg:file.new", "新建工程", "plus", "mod+n", func(p.Args) error { return win.New(context.Background()) }},
+		{"prg:file.close", "关闭标签页", "close", "mod+w", func(p.Args) error { win.CloseTab(win.Current); return nil }},
 		{"prg:file.open", "打开工程", "open", "mod+o", func(a p.Args) error {
 			var u base.URI
 			if a["uri"] != "" {
@@ -105,6 +107,9 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		if item.id == "prg:file.save" {
 			cmd.Enabled = func(s *p.Scope) bool { return s.Can("prg:document.save") }
 		}
+		if item.id == "prg:workbench.pen" {
+			cmd.Checked = func(s *p.Scope) bool { return s.Lookup("prg:tool.active") == "prg:tool.pen" }
+		}
 		if item.id == "prg:workbench.create" {
 			cmd.Enabled = func(s *p.Scope) bool { return s.Lookup("prg:document.read-only") != true }
 		}
@@ -129,7 +134,7 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 			group.Add(stop)
 		}
 	}
-	stop, err := catalog.Commands.Register("prg", "prg:menu.open", p.Command{Title: "打开饼盘", Icon: "menu", Hold: func(in p.Invocation, _ p.Args) (p.Release, error) { win.Pie("q"); return func() {}, nil }})
+	stop, err := catalog.Commands.Register("prg", "prg:menu.open", p.Command{Title: "打开饼盘", Icon: "menu", Hold: func(in p.Invocation, _ p.Args) (p.Release, error) { win.Pie(in.Trigger); return nil, nil }})
 	if err != nil {
 		group.Close()
 		return nil, err
@@ -206,9 +211,10 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		bar = append(bar, def.id)
 	}
 	for id, menu := range map[p.ID]m.Definition{
-		win.Setup.Bar:   {Surface: m.Bar, Items: bar},
-		win.Setup.Popup: {Surface: m.Popup, Items: []p.ID{"prg:object.create", "prg:workbench.open-content", "prg:graph.node.edit", "prg:workbench.properties", "prg:graph.toggle-lock", "prg:editor.copy", "prg:editor.paste", "prg:layout.align-bottom", "prg:tree.layout-down", "prg:menu.graph", "prg:editor.delete-selection", "prg:camera.fit-selection"}},
-		win.Setup.Pie:   {Surface: m.Pie, Radius: 146, Items: []p.ID{"prg:object.create", "prg:red", "prg:graph.node.edit", "prg:blue", "prg:layout.align-bottom", "prg:editor.delete-selection", "prg:editor.undo", "prg:camera.fit-selection"}},
+		win.Setup.TabMenu: {Surface: m.Popup, Items: []p.ID{"prg:file.save", "prg:file.save-as", "prg:file.export", "prg:workbench.split", "prg:file.close"}},
+		win.Setup.Bar:     {Surface: m.Bar, Items: bar},
+		win.Setup.Popup:   {Surface: m.Popup, Items: []p.ID{"prg:object.create", "prg:workbench.open-content", "prg:graph.node.edit", "prg:workbench.properties", "prg:graph.toggle-lock", "prg:editor.copy", "prg:editor.paste", "prg:layout.align-bottom", "prg:tree.layout-down", "prg:menu.graph", "prg:editor.delete-selection", "prg:camera.fit-selection"}},
+		win.Setup.Pie:     {Surface: m.Pie, Radius: 146, Items: []p.ID{"prg:object.create", "prg:red", "prg:graph.node.edit", "prg:blue", "prg:layout.align-bottom", "prg:editor.delete-selection", "prg:editor.undo", "prg:camera.fit-selection"}},
 	} {
 		stop, err = menus.Menus.Register("prg", id, menu)
 		if err != nil {

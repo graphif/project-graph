@@ -211,7 +211,7 @@ func (v *View) Invocation(source string) p.Invocation {
 		"prg:tool.active": string(v.Tool), "prg:platform": runtime.GOOS, "prg:interaction.active": v.Gesture != nil,
 		"prg:undo": v.Doc.CanUndo(false), "prg:redo": v.Doc.CanUndo(true),
 	}}
-	return p.Invocation{Source: source, Editor: v.ID, Document: v.Doc.ID(), Selection: ids, Scope: scope, Target: &Target{View: v}}
+	return p.Invocation{Source: source, Editor: v.ID, Document: v.Doc.ID(), Selection: ids, Scope: scope, Keys: v.Keys, Target: &Target{View: v}}
 }
 func (v *View) Run(ctx context.Context, in p.Invocation, actions ...p.Action) error {
 	if v.closed || in.Editor != v.ID || in.Document != v.Doc.ID() {

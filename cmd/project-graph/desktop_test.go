@@ -233,6 +233,56 @@ func TestHeldPieAndContext(t *testing.T) {
 	}
 }
 
+func TestTabMenuAndCustomTrigger(t *testing.T) {
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	app, err := newDesktop(t.TempDir())
+	check(err)
+	win, release, err := app.window()
+	check(err)
+	defer release()
+	tt := ui.NewTester(win.Show, 1100, 720)
+	defer tt.Close()
+	first := win.Current
+	check(tt.Click("新建工程"))
+	second := win.Current
+	check(tt.RightClick(first.Title()))
+	if win.Current != first || !tt.HasExactText("关闭标签页") {
+		t.Fatal("tab menu", tt.Texts())
+	}
+	check(win.Switch(second))
+	tt.Frame()
+	if tt.HasExactText("关闭标签页") {
+		t.Fatal("stale menu")
+	}
+	check(tt.RightClick(first.Title()))
+	check(tt.Click("关闭标签页"))
+	if len(win.Tabs) != 1 || win.Current != second {
+		t.Fatal("closed wrong document")
+	}
+	opt := win.Options
+	opt.Keys = []p.Binding{{Key: "shift+r", Continuous: true, Action: p.Action{Command: "prg:menu.open"}}}
+	check(win.Apply(opt))
+	st := second.Stage()
+	at := ui.Point{X: 400, Y: 400}
+	tt.ClickAt(at)
+	tt.MoveTo(at)
+	tt.KeyPress(ui.Shift, ui.KeyR)
+	tt.MoveTo(ui.Point{X: 400, Y: 250})
+	tt.KeyRelease(0, ui.KeyQ)
+	if !tt.HasExactText("创建节点") || st.View.Doc.Len() != 0 {
+		t.Fatal("wrong trigger", tt.Texts())
+	}
+	tt.KeyRelease(0, ui.KeyR)
+	if tt.HasExactText("创建节点") || st.View.Doc.Len() != 1 {
+		t.Fatal("custom release", tt.Texts())
+	}
+}
+
 func TestNativeClipboard(t *testing.T) {
 	check := func(err error) {
 		t.Helper()

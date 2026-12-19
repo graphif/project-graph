@@ -30,6 +30,17 @@ func TestMenuLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	red, _ := c.Entries.Get("test:red")
+	blue, _ := c.Entries.Get("test:blue")
+	keys, err := p.NewKeys([]p.Binding{{Key: "r", Action: red.Action}, {Key: "r", Priority: 2, Disabled: true}, {Key: "r r", Action: blue.Action}}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Keys = keys
+	keys.Pending = []string{"b"}
+	if keys.Shortcut(&cmds, in, red.Action) != "" || keys.Shortcut(&cmds, in, blue.Action) != "r r" || len(keys.Pending) != 1 {
+		t.Fatal("wrong shortcut for parameterized action")
+	}
 	_, err = c.Menus.Register("test", "test:pie", m.Definition{Surface: m.Pie, Items: []p.ID{"test:red", "test:blue", "", ""}})
 	if err != nil {
 		t.Fatal(err)

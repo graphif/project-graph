@@ -23,7 +23,7 @@ func Icon(name string) *ui.SVG {
 	}
 	return lucide.CircleDot()
 }
-func Button(title, icon string, compact bool, run func()) {
+func Button(title, icon string, compact bool, run func()) ui.Element {
 	b := ui.Button("").Label(title).OnClick(run)
 	if compact {
 		b.Tooltip(title)
@@ -34,6 +34,7 @@ func Button(title, icon string, compact bool, run func()) {
 			ui.Text(title).Style(s.NoWrap(true))
 		}
 	})
+	return b
 }
 func BarMenu(window *mygo.Window, items []Item, execute func(Entry)) error {
 	var convert func([]Item) ([]*mygo.MenuItem, error)
@@ -45,6 +46,9 @@ func BarMenu(window *mygo.Window, items []Item, execute func(Entry)) error {
 				return nil, err
 			}
 			m := &mygo.MenuItem{Label: it.Title, Disabled: !it.Enabled, Icon: icon}
+			if it.Shortcut != "" {
+				m.Label += "    " + it.Shortcut
+			}
 			if len(it.Children) > 0 {
 				m.Submenu, err = convert(it.Children)
 				if err != nil {
@@ -129,6 +133,9 @@ func (o *Overlay) Show() {
 							ui.Icon(Icon(it.Icon))
 							ui.Text(it.Title)
 							ui.Spacer()
+							if it.Shortcut != "" {
+								ui.Text(it.Shortcut).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+							}
 							if it.Checked {
 								ui.Icon(Icon("check"))
 							}

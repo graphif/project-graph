@@ -2,6 +2,7 @@ package platform
 
 import (
 	"fmt"
+	"maps"
 	"runtime"
 	"slices"
 	"strings"
@@ -25,6 +26,7 @@ type branch struct {
 }
 type Keys struct {
 	root      branch
+	bindings  []Binding
 	Timeout   time.Duration
 	Last      time.Time
 	held      map[string]Group
@@ -100,6 +102,7 @@ func NewKeys(bindings []Binding, timeout time.Duration) (*Keys, error) {
 			return nil, err
 		}
 		b.enabled = w
+		k.bindings = append(k.bindings, b)
 		n := &k.root
 		for _, step := range steps {
 			if n.next == nil {
@@ -118,6 +121,35 @@ func NewKeys(bindings []Binding, timeout time.Duration) (*Keys, error) {
 		n.end = append(n.end, b)
 	}
 	return k, nil
+}
+
+// Shortcut returns a binding that wins in this context without changing pending input.
+func (k *Keys) Shortcut(c *Commands, in Invocation, action Action) string {
+	if k == nil {
+		return ""
+	}
+	var best *Binding
+	for i := range k.bindings {
+		b := &k.bindings[i]
+		if b.Disabled || b.Continuous || b.Command != action.Command || !maps.Equal(b.Args, action.Args) || best != nil && best.Priority > b.Priority {
+			continue
+		}
+		n := &k.root
+		for _, key := range strings.Fields(b.Key) {
+			n = n.next[key]
+		}
+		var probe Keys
+		for _, winner := range probe.choose(n.end, c, in, false) {
+			if !winner.Disabled && winner.Command == action.Command && maps.Equal(winner.Args, action.Args) {
+				best = b
+				break
+			}
+		}
+	}
+	if best == nil {
+		return ""
+	}
+	return best.Key
 }
 func (k *Keys) Clear() { k.Pending = nil; k.delayed = nil; k.Next = nil; k.Last = time.Time{} }
 func (k *Keys) Cancel() {
@@ -205,6 +237,7 @@ func (k *Keys) Press(key string, now time.Time, c *Commands, in Invocation) ([]A
 		return nil, nil
 	}
 	k.pressed[button] = true
+	in.Trigger = button
 	k.Trace = []string{key}
 	out := k.Expire(now, c, in)
 	if n := k.root.next[key]; n != nil {

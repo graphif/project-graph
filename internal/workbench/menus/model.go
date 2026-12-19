@@ -48,6 +48,7 @@ type Overrides struct {
 }
 type Item struct {
 	Entry
+	Shortcut         string
 	Enabled, Checked bool
 	Children         []Item
 }
@@ -130,6 +131,7 @@ func (c *Catalog) resolve(ctx context.Context, id p.ID, in p.Invocation, opts Ov
 				item.Icon = cmd.Icon
 			}
 			item.Enabled = c.Commands.Available(entry.Action, in)
+			item.Shortcut = in.Keys.Shortcut(c.Commands, in, entry.Action)
 			item.Checked = cmd.Checked != nil && cmd.Checked.Allows(in.Scope)
 		}
 		result = append(result, item)

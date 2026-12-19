@@ -22,13 +22,13 @@ import (
 )
 
 type Setup struct {
-	Bar, Popup, Pie p.ID
-	Toolbar         []p.Action
-	LocalURI        func(string) (base.URI, error)
-	NewWindow       func()
-	Persist         func(Options) error
-	Example         fs.FS
-	Package         func(string) (fs.FS, func() error, error)
+	Bar, Popup, Pie, TabMenu p.ID
+	Toolbar                  []p.Action
+	LocalURI                 func(string) (base.URI, error)
+	NewWindow                func()
+	Persist                  func(Options) error
+	Example                  fs.FS
+	Package                  func(string) (fs.FS, func() error, error)
 }
 type Window struct {
 	*Workspace
@@ -112,7 +112,7 @@ func (w *Window) attach(stage *Stage) {
 			}
 			w.overlay.Hover.Set(session.Active)
 		}
-		if !down && k == session.Trigger && k != "" {
+		if !down && k[strings.LastIndexByte(k, '+')+1:] == session.Trigger && session.Trigger != "" {
 			w.confirm(session.Active)
 		}
 		return true
@@ -151,7 +151,7 @@ func (w *Window) refresh() {
 		pending = "    " + strings.Join(v.Keys.Pending, " → ") + "   下一键 " + strings.Join(v.Keys.Next, " / ")
 	}
 	w.status.Set(fmt.Sprintf("%d 个对象    已选 %d    %.0f%%  %s", v.Doc.Len(), len(v.Selection), 100*v.Camera.Zoom(), pending))
-	signature := fmt.Sprint(title, v.ID, v.Doc.Revision(), v.Selected(), v.ReadOnly, w.Editor.Commands.Version(), w.Menus.Menus.Version(), w.Menus.Entries.Version())
+	signature := fmt.Sprint(title, v.ID, v.Doc.Revision(), v.Selected(), v.ReadOnly, v.Tool, v.Editing, len(t.Stages), w.Editor.Commands.Version(), w.Menus.Menus.Version(), w.Menus.Entries.Version(), w.Menus.Providers.Version())
 	if w.barState != signature {
 		w.barState = signature
 		w.list.Update(func(i int) int { return i + 1 })
@@ -175,7 +175,12 @@ func (w *Window) dispatch(stage *Stage, in p.Invocation, a p.Action) {
 		w.report(err)
 		return
 	}
-	stage.Refresh(stage.View.Run(context.Background(), in, a))
+	err := stage.View.Run(context.Background(), in, a)
+	if w.Current == nil || w.Current.Stage() != stage {
+		w.report(err)
+		return
+	}
+	stage.Refresh(err)
 	if !stage.Editing.Peek() && !w.settings.Peek() && !w.palette.Peek() && !w.location.Peek() {
 		stage.Canvas.Focus()
 	}
@@ -196,6 +201,7 @@ func (w *Window) openMenu(id p.ID, at ui.Point, trigger string) {
 	if w.Current == nil {
 		return
 	}
+	w.cancelMenu()
 	v := w.Current.Stage().View
 	v.Keys.Clear()
 	in := v.Invocation("menu")
@@ -321,7 +327,16 @@ func (w *Window) Show() {
 			ui.DynamicOn(w.list.Get, func(_ int) {
 				for _, tab := range w.Tabs {
 					ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
-						m.Button(tab.Title(), "file", false, func() { w.report(w.Switch(tab)) })
+						m.Button(tab.Title(), "file", false, func() { w.report(w.Switch(tab)) }).OnPointer(func(ev ui.PointerEvent) {
+							if ev.Kind != ui.PointerRelease || ev.Button != 1 || w.Setup.TabMenu == "" {
+								return
+							}
+							if err := w.Switch(tab); err != nil {
+								w.report(err)
+								return
+							}
+							w.openMenu(w.Setup.TabMenu, ev.Window, "")
+						})
 						m.Button("关闭 "+tab.Title(), "close", true, func() { w.CloseTab(tab) })
 					})
 				}
