@@ -26,7 +26,8 @@ type painter struct {
 }
 
 func (d *painter) pos(p g.Point) (float32, float32) {
-	q := d.stage.View.Camera.Screen(p)
+	cam := &d.stage.View.Camera
+	q := p.Sub(cam.Center).Mul(float64(d.zoom)).Add(cam.Size.Mul(.5))
 	return d.area.X + float32(q.X), d.area.Y + float32(q.Y)
 }
 func (d *painter) rect(r g.Rect) ui.Rect {
@@ -49,7 +50,12 @@ func (d *painter) paint(p *ui.Painter, b ui.Rect) {
 	if d.labels == nil || len(d.labels) > 4096 {
 		d.labels = map[textKey]*ui.TextLayout{}
 	}
-	p.Fill(b, s.Palette.Background, 0)
+	background := b
+	if d.stage.cache.recording {
+		m := float32(d.stage.cache.margin)
+		background = ui.Rect{X: b.X - m, Y: b.Y - m, W: b.W + 2*m, H: b.H + 2*m}
+	}
+	p.Fill(background, s.Palette.Background, 0)
 	if d.stage.Grid {
 		step := float64(d.zoom) * 64
 		for step < 32 {
@@ -59,13 +65,17 @@ func (d *painter) paint(p *ui.Painter, b ui.Rect) {
 			step /= 2
 		}
 		x, y := d.pos(g.Point{})
-		for i := float64(b.X) + math.Mod(float64(x-b.X), step); i < float64(b.X+b.W); i += step {
-			for j := float64(b.Y) + math.Mod(float64(y-b.Y), step); j < float64(b.Y+b.H); j += step {
+		for i := float64(background.X) + math.Mod(float64(x-background.X), step); i < float64(background.X+background.W); i += step {
+			for j := float64(background.Y) + math.Mod(float64(y-background.Y), step); j < float64(background.Y+background.H); j += step {
 				p.Fill(ui.Rect{X: float32(i), Y: float32(j), W: 2, H: 2}, s.Palette.Border, 1)
 			}
 		}
 	}
-	f := r.Frame{Scene: &v.Scene, Canvas: d, Area: v.Camera.Visible(), Scale: v.Camera.Zoom() * float64(p.Scale()), Selection: v.Selection, Editing: v.Editing}
+	area := v.Camera.Visible()
+	if d.stage.cache.recording {
+		area = area.Expand(d.stage.cache.margin / v.Camera.Zoom())
+	}
+	f := r.Frame{Scene: &v.Scene, Canvas: d, Area: area, Scale: v.Camera.Zoom() * float64(d.stage.cache.dpi), Selection: v.Selection, Editing: v.Editing}
 	v.Pipeline.Draw(&f)
 	d.flush()
 	d.stage.Stats = f.Stats

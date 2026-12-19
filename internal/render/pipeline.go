@@ -53,6 +53,10 @@ type Registry struct {
 	ordered   []Pass
 }
 
+func (r *Registry) Versions() [4]uint64 {
+	return [4]uint64{r.Renderers.Version(), r.Routers.Version(), r.Policies.Version(), r.passes.Version()}
+}
+
 func (r *Registry) sortPasses() error {
 	visited := map[ID]bool{}
 	visiting := map[ID]bool{}
@@ -150,21 +154,23 @@ type cacheEntry struct {
 	item  *g.Entry
 	level Detail
 	shape Shape
+	paths [][]Point
 }
 type Pipeline struct {
-	Registry *Registry
-	Config   Config
-	types    map[ID]resolvedType
-	cached   map[string]cacheEntry
-	buckets  map[[2]int]int
-	visible  []*g.Entry
-	paths    []Point
-	version  [4]uint64
-	policy   Policy
-	router   Router
+	Registry   *Registry
+	Config     Config
+	types      map[ID]resolvedType
+	cached     map[string]cacheEntry
+	buckets    map[[2]int]int
+	visible    []*g.Entry
+	paths      []Point
+	version    [4]uint64
+	policy     Policy
+	router     Router
+	Generation uint64
 }
 
-func (r *Pipeline) Configure(c Config) { r.Config = c; r.types = nil }
+func (r *Pipeline) Configure(c Config) { r.Config = c; r.types = nil; r.Generation++ }
 func (r *Pipeline) Draw(f *Frame) {
 	reg := r.Registry
 	s := f.Scene
@@ -251,6 +257,13 @@ func (f *Frame) Objects(edges bool, filter func(Object) bool) {
 		old, hit := r.cached[o.ID]
 		selected := f.Selection[o.ID]
 		m := Metrics{Height: o.Bounds[3] * f.Scale, Count: len(r.visible), Previous: old.level, HasPrevious: hit, Hysteresis: r.Config.Hysteresis}
+		if edges {
+			// A long wire can span the viewport even when both endpoints are tiny.
+			m.Height = 0
+			for _, end := range o.Ends {
+				m.Height = max(m.Height, f.Scene.Bounds(end)[3]*f.Scale)
+			}
+		}
 		level := r.detail(info, o, m)
 		if f.Editing == o.ID || selected && r.Config.PreserveSelection {
 			level = Full
@@ -264,21 +277,32 @@ func (f *Frame) Objects(edges bool, filter func(Object) bool) {
 			}
 			continue
 		}
-		if !hit || old.item != e || old.level != level {
+		rebuild := !hit || old.item != e || old.level != level || edges && old.paths == nil && len(f.Scene.Preview) == 0
+		if rebuild {
 			old = cacheEntry{item: e, level: level}
 			if info.renderer != nil && o.Version == info.version {
 				old.shape = info.renderer(e.Object, level)
 			} else {
 				old.shape = Shape{Text: string(o.Type), Color: "#fff1cf", Stroke: "#a36724", Width: 2, Radius: 8, FontSize: 16}
 			}
+			if edges && len(f.Scene.Preview) == 0 {
+				old.paths = make([][]Point, len(o.Ends)-1)
+				for i := range old.paths {
+					old.paths[i] = f.Scene.Route(o, i+1, r.router, level, nil)
+				}
+			}
 			r.cached[o.ID] = old
 		}
 		item := Item{Object: o, Level: level, Shape: old.shape, Selected: selected}
 		if edges {
 			for i := 1; i < len(o.Ends); i++ {
-				r.paths = f.Scene.Route(o, i, r.router, level, r.paths[:0])
-				item.Path = r.paths
-				if len(r.paths) > 1 {
+				if len(f.Scene.Preview) == 0 && len(old.paths) > 0 {
+					item.Path = old.paths[i-1]
+				} else {
+					r.paths = f.Scene.Route(o, i, r.router, level, r.paths[:0])
+					item.Path = r.paths
+				}
+				if len(item.Path) > 1 {
 					f.Canvas.Draw(item)
 				}
 			}
@@ -294,6 +318,7 @@ func (f *Frame) Objects(edges bool, filter func(Object) bool) {
 	}
 }
 func (r *Pipeline) Release() {
+	r.Generation++
 	r.cached = nil
 	r.types = nil
 	r.buckets = nil

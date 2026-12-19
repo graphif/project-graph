@@ -169,6 +169,14 @@ func (s *Scene) Query(edges bool, area Rect, out []*g.Entry) []*g.Entry {
 		slices.SortFunc(out, func(a, b *g.Entry) int { return cmp.Compare(a.Order, b.Order) })
 	}
 	return slices.DeleteFunc(out, func(e *g.Entry) bool {
+		if edges {
+			for _, id := range e.Object.Ends {
+				n := s.Nodes.Get(id)
+				if n == nil || !s.IsVisible(n.Object) {
+					return true
+				}
+			}
+		}
 		return !s.IsVisible(e.Object) || !edges && !s.Bounds(e.Object.ID).Intersects(area)
 	})
 }
@@ -227,11 +235,11 @@ func (s *Scene) Route(o Object, i int, router Router, level Detail, dst []Point)
 	a.Bounds = s.Bounds(a.ID)
 	b.Bounds = s.Bounds(b.ID)
 	start, end := a.Bounds.Center(), b.Bounds.Center()
-	if def, ok := s.Doc.Types().Resolve(a.Type); ok && def.Port != nil {
-		start, _ = def.Port(a, end, true)
+	if port := s.Doc.Types().Port(a); port != nil {
+		start, _ = port(a, end, true)
 	}
-	if def, ok := s.Doc.Types().Resolve(b.Type); ok && def.Port != nil {
-		end, _ = def.Port(b, start, false)
+	if port := s.Doc.Types().Port(b); port != nil {
+		end, _ = port(b, start, false)
 	}
 	if router != nil {
 		return router(o, start, end, level, dst)

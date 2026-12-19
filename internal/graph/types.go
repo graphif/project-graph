@@ -221,6 +221,15 @@ func (t *Types) Can(o Object, cap ID) bool {
 	t.mu.RUnlock()
 	return ok && o.Version == v.Version && v.Caps[cap] && (v.Allows == nil || v.Allows(o, cap))
 }
+func (t *Types) Port(o Object) func(Object, Point, bool) (Point, bool) {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	def, ok := t.resolved[o.Type]
+	if !ok || o.Version != def.Version {
+		return nil
+	}
+	return def.Port
+}
 func (t *Types) IDs() []ID {
 	t.mu.RLock()
 	defer t.mu.RUnlock()

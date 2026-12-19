@@ -13,6 +13,7 @@ import (
 )
 
 type Stage struct {
+	theme     *ui.Context
 	View      *e.View
 	Canvas    ui.Element
 	Input     *ui.TextInputElement
@@ -26,6 +27,9 @@ type Stage struct {
 	drawing   painter
 	Stats     r.Stats
 	Draws     int
+	Generated int
+	Direct    bool
+	cache     sceneCache
 	Grid      bool
 }
 
@@ -62,13 +66,25 @@ func (a *Stage) Finish() error {
 	return err
 }
 func (a *Stage) Show() {
+	a.theme = ui.Current()
+	ui.OnCleanup(func() { a.cache = sceneCache{}; a.theme = nil })
 	ui.Box().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() {
 		ui.Box().Ref(&a.Canvas).Focusable().Label("节点画布").Style(s.Width(s.Fill), s.Height(s.Fill)).OnPointer(a.pointer).OnPointerMove(func(x, y float32) { a.View.Cursor = g.Point{X: float64(x), Y: float64(y)} }).OnScroll(a.scroll).OnKey(func(k ui.KeyEvent) bool { return a.key(k, true) }).OnKeyUp(func(k ui.KeyEvent) bool { return a.key(k, false) }).OnFocus(func(focused bool) {
 			if !focused {
 				a.View.Cancel()
 				a.Canvas.Repaint()
 			}
-		}).Draw(a.draw)
+		}).OnPinch(func(pn ui.Pinch) {
+			v := a.View
+			if v.Gesture != nil || v.Editing != "" || pn.Scale <= 0 {
+				return
+			}
+			anchor := g.Point{X: float64(pn.X), Y: float64(pn.Y)}
+			world := v.Camera.World(anchor)
+			v.Camera.Set(v.Camera.Center, v.Camera.Zoom()*float64(pn.Scale))
+			v.Camera.Center = v.Camera.Center.Add(world.Sub(v.Camera.World(anchor)))
+			a.Canvas.Repaint()
+		}).Draw(a.Draw)
 		ui.Show(a.Editing, func() {
 			v := a.View
 			box := v.Scene.Bounds(v.Editing)
@@ -171,7 +187,8 @@ func keyName(ev ui.KeyEvent) string {
 	case ui.KeyDelete:
 		key = "delete"
 	}
-	if ev.Code == 53 {
+	// USB HID 0x35 is the physical backquote key, including the Chinese middle dot layout.
+	if ev.Code == 0x35 {
 		key = "backquote"
 	}
 	if ev.Mods&ui.Ctrl != 0 {
@@ -205,12 +222,12 @@ func (a *Stage) key(ev ui.KeyEvent, down bool) bool {
 	a.Refresh(a.View.Key(context.Background(), key, down, time.Now()))
 	return true
 }
-func (a *Stage) draw(p *ui.Painter, b ui.Rect) {
+func (a *Stage) Draw(p *ui.Painter, b ui.Rect) {
 	v := a.View
 	a.Draws++
 	v.Camera.Size = g.Point{X: float64(b.W), Y: float64(b.H)}
 	if v.Advance(p.Now()) {
 		p.AnimationFrame()
 	}
-	p.Clip(b, 0, func() { a.drawing.paint(p, b) })
+	p.Clip(b, 0, func() { a.render(p, b) })
 }

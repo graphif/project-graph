@@ -1,0 +1,100 @@
+package main
+
+import (
+	"bytes"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/graphif/project-graph/builtin/filesystem"
+	"github.com/graphif/project-graph/internal/base"
+	g "github.com/graphif/project-graph/internal/graph"
+	p "github.com/graphif/project-graph/internal/platform"
+	r "github.com/graphif/project-graph/internal/platform/resources"
+	"github.com/graphif/project-graph/internal/testserver"
+	"github.com/graphif/project-graph/sdk/mindmap"
+)
+
+func TestSFTPWorkspaceLifecycle(t *testing.T) {
+	ctx := t.Context()
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	app, err := newDesktop(t.TempDir())
+	check(err)
+	host, port, known := testserver.SFTP(t)
+	remote := &filesystem.Remote{Connections: map[string]filesystem.Connection{"loop": {Scheme: "sftp", Host: host, Port: port, Username: "test", KnownHosts: known}}, Secret: filesystem.Password}
+	local := new(r.Service)
+	stop, err := remote.Register(local)
+	check(err)
+	defer stop()
+	app.documents.Resources = local
+	u, err := base.ParseURI("ssh://loop/map.prg")
+	check(err)
+	win, release, err := app.window()
+	check(err)
+	defer release()
+	h, err := app.documents.Create(ctx, u)
+	check(err)
+	check(h.Save(ctx))
+	check(h.Close(false))
+	h, err = app.documents.Open(ctx, u)
+	check(err)
+	check(win.Add(ctx, h, false))
+	tt := ui.NewTester(win.Show, 1120, 720)
+	defer tt.Close()
+	check(tt.Click("扩展"))
+	check(tt.Click("安装思维导图示例"))
+	if !tt.HasText("节点间距") {
+		t.Fatal(tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	v := win.Current.Stage().View
+	v.Cursor = g.Point{X: 300, Y: 150}
+	check(v.Execute(ctx, "palette", p.Action{Command: "mindmap:create.topic"}))
+	check(v.CommitText("主题一"))
+	id := v.Selected()[0]
+	opt := win.Options
+	opt.Policy = "mindmap:lod.semantic"
+	check(win.Apply(opt))
+	start := v.Scene.Bounds(id)
+	now := time.Now()
+	check(v.Key(ctx, "ctrl+alt+l", true, now))
+	check(v.Key(ctx, "l", false, now))
+	if v.Animation == nil {
+		t.Fatal("layout did not run")
+	}
+	v.Advance(now.Add(120 * time.Millisecond))
+	v.Cancel()
+	check(v.Execute(ctx, "keyboard", p.Action{Command: "prg:editor.undo"}))
+	if v.Scene.Bounds(id) != start {
+		t.Fatal("interrupted undo")
+	}
+	check(h.Save(ctx))
+	check(win.Close(win.Current, false))
+	win.Disable()
+	h, err = app.documents.Open(ctx, u)
+	check(err)
+	check(win.Add(ctx, h, false))
+	obj, ok := h.Document.Get(id)
+	if !ok || obj.Type != "mindmap:topic" || obj.Properties.String("text") != "主题一" {
+		t.Fatal(obj)
+	}
+	check(h.Save(ctx))
+	check(win.Close(win.Current, false))
+	check(win.Install(mindmap.Files))
+	h, err = app.documents.Open(ctx, u)
+	check(err)
+	check(win.Add(ctx, h, false))
+	v = win.Current.Stage().View
+	check(v.BeginEdit(id))
+	check(v.CommitText("主题二"))
+	check(h.Save(ctx))
+	obj, ok = h.Document.Get(id)
+	if !ok || !bytes.Equal(obj.Properties["text"], []byte(`"主题二"`)) {
+		t.Fatal(obj)
+	}
+}

@@ -64,7 +64,7 @@ func route(o r.Object, a, b r.Point, level r.Detail, out []r.Point) []r.Point {
 		x := (a.X + b.X) / 2
 		return append(out, r.Point{X: x, Y: a.Y}, r.Point{X: x, Y: b.Y}, b)
 	}
-	count := min(48, max(8, int(math.Sqrt(delta.Length()))))
+	count := min(24, max(8, int(.55*math.Sqrt(delta.Length()))))
 	if level == r.Title {
 		count = 6
 	}

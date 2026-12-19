@@ -13,9 +13,9 @@ var previewMode = flag.Bool("preview", false, "open the M0 drawing fixture")
 func main() {
 	flag.Parse()
 	mygo.App.SetName("Project Graph")
-	if *measure || *stress {
-		if *measure && *stress {
-			log.Fatal("choose either -m0 or -stress")
+	if *measure || *stress || *regression {
+		if *measure && *stress || *regression && (*measure || *stress) {
+			log.Fatal("choose one of -m0, -stress, -m9")
 		}
 		if *duration <= 0 || *rounds < 1 {
 			log.Fatal("duration and rounds must be positive")

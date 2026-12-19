@@ -27,6 +27,7 @@ type flight struct {
 }
 
 func (c *Camera) Zoom() float64        { return math.Exp(c.logScale) }
+func (c *Camera) Moving() bool         { return c.focus != nil || c.target != c.logScale || c.velocity != 0 }
 func (c *Camera) Screen(p Point) Point { return p.Sub(c.Center).Mul(c.Zoom()).Add(c.Size.Mul(.5)) }
 func (c *Camera) World(p Point) Point  { return p.Sub(c.Size.Mul(.5)).Mul(1 / c.Zoom()).Add(c.Center) }
 func (c *Camera) Visible() Rect        { return graph.Between(c.World(Point{}), c.World(c.Size)) }
