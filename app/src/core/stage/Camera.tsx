@@ -121,8 +121,13 @@ export class Camera {
 
   private tickIndex = -1;
   private hasResetOnOpen = false;
+  private lastScaleTick = 0;
+  private scaleStep = 1;
 
   tick() {
+    const now = performance.now();
+    this.scaleStep = this.lastScaleTick ? Math.min(6, Math.max(0.1, (now - this.lastScaleTick) / (1000 / 60))) : 1;
+    this.lastScaleTick = now;
     // --- 初次打开文件的时候，重制视野
     this.tickIndex++; // 从0开始
     if (this.tickIndex >= 3 && !this.hasResetOnOpen) {
@@ -152,40 +157,18 @@ export class Camera {
       }
     }
 
-    // 计算摩擦力
-    let friction = Vector.getZero();
-
-    if (!this.speed.isZero()) {
-      const speedSize = this.speed.magnitude();
-
-      friction = this.speed
-        .normalize()
-        .multiply(-1)
-        .multiply(Settings.moveFriction * speedSize ** this.frictionExponent)
-        .limitX(-300, 300)
-        .limitY(-300, 300);
+    if (!this.speed.isZero() || !this.accelerateCommander.isZero()) {
+      this.tickInertialMove();
     }
 
-    // 计算动力
-    /** 摄像机 >1放大 <1缩小，为了让放大的时候移动速度慢，所以取倒数 */
-    // 为了加强宏观快速移动，微观慢速移动的特性，动力计算公式再取了一个平方
-    let power = this.accelerateCommander.multiply(Settings.moveAmplitude * (1 / this.currentScale) ** 2);
-    power = power.limitX(-300, 300).limitY(-300, 300);
-
-    // 速度 = 速度 + 加速度（动力+摩擦力）
-    this.speed = this.speed.add(power).add(friction);
-    this.location = this.location.add(this.speed);
-
-    // 处理缩放
-    // 缩放的过程中应该维持摄像机中心点和鼠标滚轮交互位置的相对视野坐标的 不变性
-
-    /** 鼠标交互位置的view坐标系相对于画面左上角的坐标 */
-    const diffViewVector = this.project.renderer.transformWorld2View(this.targetLocationByScale);
-    const previousScale = this.currentScale;
-    this.dealCameraScaleInTick();
-    if (Settings.scaleCameraByMouseLocation && this.currentScale !== previousScale) {
-      if (this.tickNumber > this.allowScaleFollowMouseLocationTicks) {
-        this.setLocationByOtherLocation(this.targetLocationByScale, diffViewVector);
+    if (this.currentScale !== this.targetScale) {
+      const followPointer =
+        Settings.scaleCameraByMouseLocation && this.tickNumber > this.allowScaleFollowMouseLocationTicks;
+      const pointer = followPointer ? this.project.renderer.transformWorld2View(this.targetLocationByScale) : undefined;
+      const previousScale = this.currentScale;
+      this.dealCameraScaleInTick();
+      if (pointer && this.currentScale !== previousScale) {
+        this.setLocationByOtherLocation(this.targetLocationByScale, pointer);
       }
     }
     if (this.isStartZoomIn) {
@@ -196,6 +179,24 @@ export class Camera {
     }
     this.targetScale = Camera.validScale(this.targetScale, this.currentScale);
     this.tickNumber++;
+  }
+
+  private tickInertialMove() {
+    const friction = this.speed.isZero()
+      ? Vector.getZero()
+      : this.speed
+          .normalize()
+          .multiply(-1)
+          .multiply(Settings.moveFriction * this.speed.magnitude() ** this.frictionExponent)
+          .limitX(-300, 300)
+          .limitY(-300, 300);
+    // 缩小时提高世界坐标的移动速度，便于移动到较远的节点。
+    const power = this.accelerateCommander
+      .multiply(Settings.moveAmplitude * (1 / this.currentScale) ** 2)
+      .limitX(-300, 300)
+      .limitY(-300, 300);
+    this.speed = this.speed.add(power).add(friction);
+    this.location = this.location.add(this.speed);
   }
   /**
    * 当前的帧编号
@@ -285,17 +286,19 @@ export class Camera {
     // 直接手势已经设置了精确缩放值，不能再由逐帧舍入改变它。
     if (this.currentScale === this.targetScale) return 1;
     let newCurrentScale = this.currentScale;
+    const rate = 1 - Math.pow(1 - Settings.scaleExponent, this.scaleStep);
 
     if (this.currentScale < this.targetScale) {
-      newCurrentScale = Math.min(
-        this.currentScale + (this.targetScale - this.currentScale) * Settings.scaleExponent,
-        this.targetScale,
-      );
+      newCurrentScale = Math.min(this.currentScale + (this.targetScale - this.currentScale) * rate, this.targetScale);
     } else if (this.currentScale > this.targetScale) {
-      newCurrentScale = Math.max(
-        this.currentScale - (this.currentScale - this.targetScale) * Settings.scaleExponent,
-        this.targetScale,
-      );
+      newCurrentScale = Math.max(this.currentScale - (this.currentScale - this.targetScale) * rate, this.targetScale);
+    }
+    if (
+      Math.abs(newCurrentScale / this.targetScale - 1) *
+        Math.max(this.project.renderer.w || 1, this.project.renderer.h || 1) <
+      0.1
+    ) {
+      newCurrentScale = this.targetScale;
     }
     const diff = newCurrentScale / this.currentScale;
     this.currentScale = newCurrentScale;

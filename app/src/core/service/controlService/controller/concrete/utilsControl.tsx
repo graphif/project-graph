@@ -15,6 +15,7 @@ import { ReferenceBlockNode } from "@/core/stage/stageObject/entity/ReferenceBlo
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { SvgNode } from "@/core/stage/stageObject/entity/SvgNode";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
+import LatexEditWindow from "@/sub/LatexEditWindow";
 import type { Direction } from "@/types/directions";
 import { colorInvert, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
@@ -50,6 +51,14 @@ export class ControllerUtils {
    * @param clickedNode
    */
   editTextNode(clickedNode: TextNode, selectAll = true) {
+    if (Settings.latexMode) {
+      this.project.camera.stopImmediately();
+      this.project.entityMoveManager.stopImmediately();
+      this.project.stageManager.clearSelectAll();
+      clickedNode.isSelected = true;
+      LatexEditWindow.open(this.project, clickedNode, selectAll);
+      return;
+    }
     this.project.controller.isCameraLocked = true;
     // 停止摄像机漂移
     this.project.camera.stopImmediately();

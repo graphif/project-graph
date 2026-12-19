@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Vector } from "@graphif/data-structures";
 import type { Project } from "@/core/Project";
 
@@ -17,8 +17,30 @@ vi.mock("../service/feedbackService/SoundService", () => ({
 }));
 vi.mock("@/core/stage/stageObject/abstract/StageEntity", () => ({ Entity: class {} }));
 import { Camera } from "./Camera";
+afterEach(() => vi.restoreAllMocks());
 
 describe("camera after direct gestures", () => {
+  it("keeps zoom settling time consistent when frame rate falls", () => {
+    const simulate = (step: number) => {
+      let now = 1000;
+      vi.spyOn(performance, "now").mockImplementation(() => now);
+      const camera = new Camera({
+        renderer: { w: 1200, h: 800, transformWorld2View: () => Vector.getZero() },
+      } as unknown as Project);
+      Object.assign(camera, { hasResetOnOpen: true });
+      camera.currentScale = 0.5;
+      camera.targetScale = 1;
+      camera.setAllowScaleFollowMouseLocationTicks(1000000);
+      camera.tick();
+      for (let elapsed = step; elapsed <= 300; elapsed += step) {
+        now = 1000 + elapsed;
+        camera.tick();
+      }
+      vi.restoreAllMocks();
+      return camera.currentScale;
+    };
+    expect(simulate(50)).toBeCloseTo(simulate(10), 8);
+  });
   it("fits the project even when the canvas mounts after the first ten frames", () => {
     const renderer = { w: 0, h: 0, transformWorld2View: () => Vector.getZero() };
     const center = new Vector(4000, -3000);
@@ -48,5 +70,6 @@ describe("camera after direct gestures", () => {
     expect(camera.currentScale).toBe(0.07422735362687596);
     expect(camera.targetScale).toBe(camera.currentScale);
     expect(camera.location).toEqual(location);
+    expect(renderer.transformWorld2View).not.toHaveBeenCalled();
   });
 });

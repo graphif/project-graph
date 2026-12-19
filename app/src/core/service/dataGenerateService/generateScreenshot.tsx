@@ -5,10 +5,9 @@ import { RecentFileManager } from "../dataFileService/RecentFileManager";
 import { ReferenceFileScanner } from "../dataFileService/ReferenceFileScanner";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { URI } from "vscode-uri";
-import { sleep } from "@/utils/sleep";
 import { Rectangle } from "@graphif/shapes";
-import { toast } from "sonner";
 import { Vector } from "@graphif/data-structures";
+import { prepareLatexExport } from "./stageExportEngine/prepareLatexExport";
 
 /**
  * 从一个文件中生成截图
@@ -26,6 +25,10 @@ export namespace GenerateScreenshot {
     targetRect: Rectangle,
     maxDimension: number = 1920,
   ): Promise<Blob> {
+    const visible = project.stageManager
+      .getEntities()
+      .filter((entity) => !project.renderer.isOverView(targetRect, entity));
+    const latex = await prepareLatexExport(project, visible);
     // 计算缩放比例，确保最终截图宽高不超过maxDimension
     let scaleFactor = 1;
     if (targetRect.width > maxDimension || targetRect.height > maxDimension) {
@@ -33,65 +36,15 @@ export namespace GenerateScreenshot {
       const heightRatio = maxDimension / targetRect.height;
       scaleFactor = Math.min(widthRatio, heightRatio);
     }
-    project.camera.currentScale = scaleFactor;
-    project.camera.targetScale = scaleFactor;
-
-    // 设置相机位置到目标矩形的中心
-    project.camera.location = targetRect.center;
-
-    // 创建临时Canvas
-    const tempCanvas = document.createElement("canvas");
-    const deviceScale = window.devicePixelRatio;
     const canvasWidth = Math.min(targetRect.width * scaleFactor + 2, maxDimension + 2);
     const canvasHeight = Math.min(targetRect.height * scaleFactor + 2, maxDimension + 2);
-    tempCanvas.width = canvasWidth * deviceScale;
-    tempCanvas.height = canvasHeight * deviceScale;
-    tempCanvas.style.width = `${canvasWidth}px`;
-    tempCanvas.style.height = `${canvasHeight}px`;
-    const tempCtx = tempCanvas.getContext("2d")!;
-    tempCtx.scale(deviceScale, deviceScale);
-
-    // 保存原Canvas和渲染器尺寸
-    const originalCanvas = project.canvas.element;
-    const originalRendererWidth = project.renderer.w;
-    const originalRendererHeight = project.renderer.h;
-
-    try {
-      // 设置临时Canvas
-      project.canvas.element = tempCanvas;
-      project.canvas.ctx = tempCtx;
-      // 更新渲染器尺寸
-      project.renderer.w = canvasWidth;
-      project.renderer.h = canvasHeight;
-
-      // 渲染
-      project.loop();
-      await sleep(1000); // 1s
-      project.pause();
-
-      // 将Canvas内容转换为Blob
-      const blob = await new Promise<Blob>((resolve) => {
-        tempCanvas.toBlob((blob) => {
-          if (blob) {
-            resolve(blob);
-          } else {
-            resolve(new Blob());
-          }
-        }, "image/png");
-      });
-
-      return blob;
-    } finally {
-      // 恢复原Canvas
-      project.canvas.element = originalCanvas;
-      project.canvas.ctx = originalCanvas.getContext("2d")!;
-      // 恢复渲染器尺寸
-      project.renderer.w = originalRendererWidth;
-      project.renderer.h = originalRendererHeight;
-
-      // 清理临时资源
-      tempCanvas.remove();
-    }
+    const screenshot = project.renderer.captureCanvas(canvasWidth, canvasHeight, targetRect.center, scaleFactor, latex);
+    return new Promise<Blob>((resolve, reject) => {
+      screenshot.toBlob((blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error("PNG encoding failed"));
+      }, "image/png");
+    });
   }
 
   /**
@@ -210,32 +163,11 @@ export namespace GenerateScreenshot {
     targetRect: Rectangle,
     maxDimension: number = 1920,
   ): Promise<Blob | undefined> {
-    try {
-      // 保存原始相机状态
-      const originalScale = project.camera.currentScale;
-      const originalTargetScale = project.camera.targetScale;
-      const originalLocation = project.camera.location.clone();
-
-      try {
-        // 添加40px的外边距留白
-        const margin = 40;
-        const expandedRect = new Rectangle(
-          targetRect.location.subtract(new Vector(margin, margin)),
-          targetRect.size.add(new Vector(margin * 2, margin * 2)),
-        );
-
-        // 渲染并获取截图
-        const blob = await renderProjectToBlob(project, expandedRect, maxDimension);
-        return blob;
-      } finally {
-        // 恢复原始相机状态
-        project.camera.currentScale = originalScale;
-        project.camera.targetScale = originalTargetScale;
-        project.camera.location = originalLocation;
-      }
-    } catch (error) {
-      toast.error("从当前活动项目生成截图失败" + JSON.stringify(error));
-      return undefined;
-    }
+    const margin = 40;
+    const expandedRect = new Rectangle(
+      targetRect.location.subtract(new Vector(margin, margin)),
+      targetRect.size.add(new Vector(margin * 2, margin * 2)),
+    );
+    return renderProjectToBlob(project, expandedRect, maxDimension);
   }
 }

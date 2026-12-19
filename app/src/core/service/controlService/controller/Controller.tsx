@@ -83,22 +83,26 @@ export class Controller {
 
   readonly isMouseDown: boolean[] = [false, false, false];
 
-  private lastManipulateTime = performance.now();
+  private _lastManipulateTime = performance.now();
+
+  get lastManipulateTime() {
+    return this._lastManipulateTime;
+  }
 
   /**
    * 重置渲染倒计时器
    * 触发了一次操作，记录时间
    */
   public resetCountdownTimer() {
-    this.lastManipulateTime = performance.now();
+    this._lastManipulateTime = performance.now();
   }
 
   /**
    * 检测是否已经有挺长一段时间没有操作了
    * 进而决定不刷新屏幕
    */
-  isManipulateOverTime() {
-    return performance.now() - this.lastManipulateTime > Settings.renderOverTimeWhenNoManipulateTime * 1000;
+  isManipulateOverTime(now = performance.now()) {
+    return now - this.lastManipulateTime > Settings.renderOverTimeWhenNoManipulateTime * 1000;
   }
 
   /**
@@ -107,6 +111,7 @@ export class Controller {
   readonly edgeHoverTolerance = 10;
 
   private cancelInput(location: Vector) {
+    this.resetCountdownTimer();
     this.pressingKeySet.clear();
     this.project.camera.stopImmediately();
     this.camera.cancelGesture();

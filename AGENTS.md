@@ -62,7 +62,7 @@ Rust 主要负责本地文件等系统能力；绝大部分业务逻辑在前端
 
 具体工作流见 `.agents/skills/`：
 
-- `type-check` — TypeScript 类型检查（**改代码后用这个，不要 build**）
+- `type-check` — TypeScript 类型检查（用于改动后的常规验证）
 - `create-keybind` — 新增/修改快捷键
 - `create-setting-item` — 新增/修改设置项
 - `shadcn` / `ui` — UI 组件
@@ -105,13 +105,19 @@ Rust 主要负责本地文件等系统能力；绝大部分业务逻辑在前端
 - 测试：`pnpm test`（vitest）
 - 类型检查：**使用 `type-check` skill**（`pnpm --filter @graphif/project-graph type-check`）
 
-**禁止** Agent 运行 `build` / `build:ci` / `build:no-tauri` / `tauri build` 等构建命令。验证改动用 type-check（及必要的 lint/test），不要 build。
+常规验证使用 type-check 和相关测试。仅在发布 LaTeX 发行版时执行下列发行构建。
+
+### LaTeX 发行版
+
+- 每次完成此分支的修改后，更新 LaTeX 发行版本号，用 `app/src-tauri/tauri.latex-release.conf.json` 构建 Windows x64 发行版。版本号前缀按实际继承的 Graphif 官方发行标签确定，通过 GitHub 标签和 Git 祖先关系核对源码基线，并在发行说明中注明该标签。
+- 更新本地个人便携文件夹，复用同一个目录，保留已有 `profile` 设置及配置。便携版直接交付文件夹，无需创建 ZIP。
+- 推送发行分支的已验证提交，使用该提交创建 GitHub Release。只上传从默认配置启动的公开安装包，保留个人便携版和个人配置在本地。校验上传安装包的 SHA-256 后再发布为正式最新版。
 
 ## Agent constraints
 
 - **依赖 API / 用法**：禁止用 shell 在 `node_modules` 里搜索、翻源码或类型定义。需要了解第三方库时，读取该项目的官方文档（优先 `llms.txt`，例如 `https://<pkg-docs>/llms.txt`），或使用已有 skill；不要 `grep` / `find` / `cat` `node_modules/**`。
 - **实现方式**：禁止用 `python`、`python3`、`node -e`、`node --eval`、内联 shell 脚本等做文本处理或批量改文件。应直接用读/写/编辑文件的工具（Read / Write / Edit 等）完成；需要多文件改动时逐个编辑，不要写临时脚本。
-- **构建**：禁止 build（见上）；验证用 type-check skill。
+- **构建**：常规验证使用 type-check；LaTeX 发行版按上面的发行流程构建。
 
 ## Commit Message
 

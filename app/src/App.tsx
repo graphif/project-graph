@@ -400,7 +400,7 @@ export default function App() {
         )}
 
         {/* Zoomed UI layer - 缩放所有 DOM UI 元素，不缩放 Canvas 画布 */}
-        <div style={zoomStyle} className="pointer-events-none relative z-10 flex h-full w-full flex-col">
+        <div style={zoomStyle} className="pointer-events-none relative z-11 flex h-full w-full flex-col">
           {/* 菜单 | 标签页 | ...移动窗口区域... | 窗口控制按钮 */}
           <div
             data-pg-titlebar
@@ -464,10 +464,10 @@ export default function App() {
         <FloatingTabs zoomStyle={zoomStyle} onTabClose={closeTab} />
         <PieMenu />
 
-        {/* 右上角关闭的触发角 */}
+        {/* 保留关闭角，同时让缩放后的标题栏按钮优先接收点击。 */}
         {isWindows && (
           <div
-            className="absolute top-0 right-0 z-50 h-1 w-1 cursor-pointer rounded-bl-xl bg-red-600 transition-all hover:h-10 hover:w-10 hover:bg-yellow-500"
+            className="absolute top-0 right-0 z-10 h-1 w-1 cursor-pointer rounded-bl-xl bg-red-600 transition-all hover:h-10 hover:w-10 hover:bg-yellow-500"
             onClick={() => getCurrentWindow().close()}
           ></div>
         )}
@@ -522,7 +522,11 @@ function WindowResizeHandles() {
     <div
       key={direction}
       aria-hidden="true"
-      className={cn("absolute z-50 flex touch-none items-center justify-center", area)}
+      className={cn(
+        "absolute flex touch-none items-center justify-center",
+        direction === "North" || direction === "NorthEast" || direction === "East" ? "z-8" : "z-50",
+        area,
+      )}
       onPointerEnter={() => setHoveredDirection(direction)}
       onPointerMove={() => setHoveredDirection(direction)}
       onPointerLeave={() => setHoveredDirection((current) => (current === direction ? null : current))}
@@ -682,6 +686,7 @@ function WindowButtons() {
             className="size-4 sm:h-full sm:w-6"
             variant="ghost"
             size="icon"
+            aria-label={t("close")}
             onClick={() => getCurrentWindow().close()}
           >
             <X strokeWidth={3} />

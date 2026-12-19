@@ -316,6 +316,16 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
     this.adjustHeightByText();
   }
 
+  public setRenderedLatexSize(contentWidth: number, contentHeight: number) {
+    const padding = this.getPadding() * 2;
+    const rect = this.rectangle;
+    const width = this.sizeAdjust === "manual" ? rect.width : contentWidth + padding;
+    const height = contentHeight + padding;
+    if (rect.width === width && rect.height === height) return;
+    this.collisionBox.shapes[0] = new Rectangle(rect.location.clone(), new Vector(width, height));
+    this.updateFatherSectionByMove();
+  }
+
   // private adjustSizeByTextWidthLimitWidth(width: number) {
   //   const currentSize = this.project.textRenderer.measureMultiLineTextSize(this.text, Renderer.FONT_SIZE, width, 1.5);
   //   this.collisionBox.shapes[0] = new Rectangle(
@@ -340,19 +350,23 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
     }
   }
 
-  resizeHandle(delta: Vector) {
+  resizeHandle(delta: Vector, keepRenderedHeight = false) {
     const currentRect: Rectangle = this.collisionBox.shapes[0] as Rectangle;
     const newRectangle = currentRect.clone();
     // todo：宽度能自定义控制，但是高度不能
     const newSize = newRectangle.size.add(delta);
     newSize.x = Math.max(75, newSize.x);
-    const newTextSize = this.project.textRenderer.measureMultiLineTextSize(
-      this.text,
-      this.getFontSize(),
-      newSize.x - this.getPadding() * 2,
-      1.5,
-    );
-    newSize.y = newTextSize.y + this.getPadding() * 2;
+    if (keepRenderedHeight && newSize.x === currentRect.width) return;
+    if (keepRenderedHeight) newSize.y = currentRect.height;
+    else {
+      const newTextSize = this.project.textRenderer.measureMultiLineTextSize(
+        this.text,
+        this.getFontSize(),
+        newSize.x - this.getPadding() * 2,
+        1.5,
+      );
+      newSize.y = newTextSize.y + this.getPadding() * 2;
+    }
     newRectangle.size = newSize;
 
     this.collisionBox.shapes[0] = newRectangle;

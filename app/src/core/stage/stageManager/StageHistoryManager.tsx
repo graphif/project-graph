@@ -426,6 +426,7 @@ export class HistoryManager extends HistoryManagerAbs {
    */
   public undo(): void {
     this.currentManager.undo();
+    this.project.renderer.requestRedraw();
   }
 
   /**
@@ -433,6 +434,7 @@ export class HistoryManager extends HistoryManagerAbs {
    */
   public redo(): void {
     this.currentManager.redo();
+    this.project.renderer.requestRedraw();
   }
 
   /**

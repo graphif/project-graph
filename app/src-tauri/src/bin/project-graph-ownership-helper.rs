@@ -1,7 +1,7 @@
 use project_graph_lib::ownership_helper::{
     acquire_project_ownership, try_acquire_project_ownership, ProjectOwner, ProjectOwnershipError,
 };
-use project_graph_lib::project_reference_store::ProjectReferenceStore;
+use project_graph_lib::project_reference_store::{ProjectReferenceStore, LATEX_APP_IDENTIFIER};
 use serde::Serialize;
 use serde_json::Value;
 use std::ffi::OsStr;
@@ -80,7 +80,7 @@ fn load_project_references(project_uri: &OsStr, legacy_project_uri: Option<&OsSt
         },
         None => None,
     };
-    let result = ProjectReferenceStore::open_default()
+    let result = ProjectReferenceStore::open_default(LATEX_APP_IDENTIFIER)
         .and_then(|store| store.load(project_uri, legacy_project_uri));
     match result {
         Ok(snapshot) => {
@@ -106,7 +106,7 @@ fn save_project_references(project_uri: &OsStr) -> ExitCode {
         Err(_) => return operation_error("REFERENCE_STORE_SAVE_FAILED"),
     };
     let result =
-        ProjectReferenceStore::open_default().and_then(|store| store.save(project_uri, references));
+        ProjectReferenceStore::open_default(LATEX_APP_IDENTIFIER).and_then(|store| store.save(project_uri, references));
     match result {
         Ok(()) => {
             if write_response(&HelperResponse::Saved).is_err() {

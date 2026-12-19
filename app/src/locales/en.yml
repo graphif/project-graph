@@ -1,5 +1,6 @@
 windowControls:
   alwaysOnTop: Keep window on top
+  close: Close window
   exitClickThrough: "Press {{shortcut}} to turn off click-through"
 
 nodeDetailsWindow:
@@ -617,6 +618,9 @@ settings:
     description: |
       Do not set this to the same key as the one used to exit text node editing mode, 
       as this will cause conflicts and prevent line breaks.
+  latexMode:
+    title: LaTeX mode
+    description: Use the LaTeX editor for text nodes with inline math and multiline derivations. Open the shared preamble from the editor.
   textNodeStartEditMode:
     title: Enter Text Node Editing Mode
     options:
@@ -2551,6 +2555,23 @@ sounds:
   soundEnabled: Sound Effect Switch
 
 common:
+  latexEditor:
+    formulaTitle: Edit LaTeX formula
+    textTitle: Edit LaTeX text
+    source: Source
+    preview: Preview
+    preamble: Global preamble
+    help: Use $…$ for inline math and $$…$$ for display math. Type prose, line breaks, and formula environments directly.
+    preambleHelp: The preamble applies to LaTeX nodes in all graphs. Add packages and command definitions here. Uncached packages require a connection.
+    compiling: Rendering…
+    renderFailed: LaTeX rendering failed
+    retry: Retry
+    exportWaiting: Waiting for formulas to render…
+    exportTimeout: Formula rendering timed out. Export stopped.
+    finishEditing: Finish editing the text before exporting.
+    exportChanged: A formula changed during export. Retry the export.
+    save: Save
+    cancel: Cancel
   editModeHint:
     startEditTitle: Enter Edit Mode
     doubleClick: Double-click

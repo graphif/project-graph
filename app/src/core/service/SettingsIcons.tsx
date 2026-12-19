@@ -156,6 +156,7 @@ export const settingsIcons = {
   cameraKeyboardScaleRate: ScanEye,
   rectangleSelectWhenRight: SquareArrowDownRight,
   rectangleSelectWhenLeft: SquareArrowUpLeft,
+  latexMode: Braces,
   textNodeStartEditMode: ListRestart,
   textNodeContentLineBreak: ListEnd,
   textNodeExitEditMode: ListCheck,

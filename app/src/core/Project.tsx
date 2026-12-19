@@ -498,6 +498,8 @@ export class Project extends Tab {
 
       componentWillUnmount(): void {
         this.unwatchShowQuickSettingsToolbar?.();
+        self.getService("canvas")?.unmount();
+        (self as any)._lastContainer = null;
       }
 
       render() {

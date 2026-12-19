@@ -193,6 +193,8 @@ export const settingsSchema = z.object({
   rightClickConnectEdgeType: z.union([z.literal("normal"), z.literal("arc")]).default("arc"),
   defaultEdgeLineType: projectToolSettingSchemas.defaultEdgeLineType,
   defaultEdgeArrowType: projectToolSettingSchemas.defaultEdgeArrowType,
+  latexMode: z.boolean().default(false),
+  latexPreamble: z.string().default(""),
   textNodeStartEditMode: z
     .union([
       z.literal("enter"),
@@ -239,8 +241,8 @@ export const settingsSchema = z.object({
   enableBackslashGenerateNodeInInput: z.boolean().default(false),
   gamepadDeadzone: z.number().min(0).max(1).default(0.1),
   showGrid: z.boolean().default(true),
-  maxFps: z.number().default(120),
-  maxFpsUnfocused: z.number().default(30),
+  maxFps: z.number().default(60),
+  maxFpsUnfocused: z.number().default(15),
   effectsPerferences: projectToolSettingSchemas.effectsPerferences,
   autoFillNodeColor: z.tuple([z.number(), z.number(), z.number(), z.number()]).default([0, 0, 0, 0]),
   autoFillNodeColorEnable: z.boolean().default(true),

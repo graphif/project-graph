@@ -13,9 +13,10 @@ interface DeepLinkParams {
 }
 
 const handledUrls = new Set<string>();
+const protocol = "prg-latex:";
 
 export function isProjectGraphDeepLink(input: string) {
-  return /^prg:(\/\/)?/i.test(input);
+  return input.toLowerCase().startsWith(protocol);
 }
 
 function buildProjectGraphUrl(params: DeepLinkParams) {
@@ -30,7 +31,7 @@ function buildProjectGraphUrl(params: DeepLinkParams) {
   if (params.zoom !== undefined) {
     queryEntries.push(`zoom=${encodeReadableQueryValue(String(params.zoom))}`);
   }
-  return `prg://open?${queryEntries.join("&")}`;
+  return `${protocol}//open?${queryEntries.join("&")}`;
 }
 
 function encodeReadableQueryValue(value: string) {
@@ -76,14 +77,7 @@ export function createSelectedEntityDeepLink(project: Project) {
 }
 
 async function normalizeFilePath(rawPath: string): Promise<string | null> {
-  let path = rawPath;
-  try {
-    path = decodeURIComponent(path);
-  } catch {
-    // keep raw
-  }
-
-  path = path.replace(/[\\/]+$/, "");
+  let path = rawPath.replace(/[\\/]+$/, "");
 
   // Windows: /D:/path → D:/path
   if (/^\/[A-Za-z]:/.test(path)) {
@@ -118,15 +112,15 @@ async function normalizeFilePath(rawPath: string): Promise<string | null> {
   return null;
 }
 
-function parseProjectGraphUrl(url: string): DeepLinkParams | null {
+export function parseProjectGraphUrl(url: string): DeepLinkParams | null {
   if (!isProjectGraphDeepLink(url)) return null;
 
   let parsed: URL;
   try {
     parsed = new URL(url);
-  } catch {
-    const normalized = url.replace(/^prg:(?!\/\/)/i, "prg://");
-    parsed = new URL(normalized);
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    return null;
   }
 
   const params = new URLSearchParams(parsed.search);
@@ -151,7 +145,7 @@ function parseProjectGraphUrl(url: string): DeepLinkParams | null {
     if (parts.length === 2) {
       const x = parseFloat(parts[0]);
       const y = parseFloat(parts[1]);
-      if (!isNaN(x) && !isNaN(y)) {
+      if (Number.isFinite(x) && Number.isFinite(y)) {
         result.location = { x, y };
       }
     }
@@ -160,7 +154,7 @@ function parseProjectGraphUrl(url: string): DeepLinkParams | null {
   const zoomStr = params.get("zoom");
   if (zoomStr) {
     const z = parseFloat(zoomStr);
-    if (!isNaN(z)) {
+    if (Number.isFinite(z) && z > 0) {
       result.zoom = z;
     }
   }

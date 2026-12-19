@@ -83,63 +83,12 @@ export async function generateThumbnail(project: Project): Promise<Blob | undefi
     scaleFactor = Math.min(widthRatio, heightRatio);
   }
 
-  // 保存原始相机状态
-  const originalLocation = project.camera.location.clone();
-  const originalCurrentScale = project.camera.currentScale;
-  const originalTargetScale = project.camera.targetScale;
-
-  // 设置相机
-  project.camera.currentScale = scaleFactor;
-  project.camera.targetScale = scaleFactor;
-  project.camera.location = rect.center;
-
-  // 创建临时Canvas
-  const tempCanvas = document.createElement("canvas");
-  const deviceScale = window.devicePixelRatio;
   const canvasWidth = Math.min(rect.width * scaleFactor + 2, THUMBNAIL_MAX_DIMENSION + 2);
   const canvasHeight = Math.min(rect.height * scaleFactor + 2, THUMBNAIL_MAX_DIMENSION + 2);
-  tempCanvas.width = canvasWidth * deviceScale;
-  tempCanvas.height = canvasHeight * deviceScale;
-  tempCanvas.style.width = `${canvasWidth}px`;
-  tempCanvas.style.height = `${canvasHeight}px`;
-  const tempCtx = tempCanvas.getContext("2d")!;
-  tempCtx.scale(deviceScale, deviceScale);
-
-  // 保存原Canvas和渲染器尺寸
-  const originalCanvas = project.canvas.element;
-  const originalCtx = project.canvas.ctx;
-  const originalRendererWidth = project.renderer.w;
-  const originalRendererHeight = project.renderer.h;
-
-  try {
-    project.canvas.element = tempCanvas;
-    project.canvas.ctx = tempCtx;
-    project.renderer.w = canvasWidth;
-    project.renderer.h = canvasHeight;
-
-    project.loop();
-    await sleep(200);
-    project.pause();
-
-    const blob = await new Promise<Blob>((resolve) => {
-      tempCanvas.toBlob((b) => {
-        resolve(b ?? new Blob());
-      }, "image/png");
-    });
-
-    return blob;
-  } finally {
-    // 恢复原Canvas
-    project.canvas.element = originalCanvas;
-    project.canvas.ctx = originalCtx;
-    project.renderer.w = originalRendererWidth;
-    project.renderer.h = originalRendererHeight;
-
-    // 恢复相机
-    project.camera.location = originalLocation;
-    project.camera.currentScale = originalCurrentScale;
-    project.camera.targetScale = originalTargetScale;
-
-    tempCanvas.remove();
-  }
+  // Let pending assets load while the live canvas still owns resize and input events.
+  await sleep(200);
+  const thumbnail = project.renderer.captureCanvas(canvasWidth, canvasHeight, rect.center, scaleFactor);
+  return new Promise<Blob | undefined>((resolve) =>
+    thumbnail.toBlob((blob) => resolve(blob ?? undefined), "image/png"),
+  );
 }

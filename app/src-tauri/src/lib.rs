@@ -26,6 +26,16 @@ pub static APP_HANDLE: OnceLock<tauri::AppHandle> = OnceLock::new();
 #[derive(Default)]
 struct PendingOpenFiles(Mutex<Vec<String>>);
 
+pub(crate) fn portable_profile_path() -> Option<std::path::PathBuf> {
+    #[cfg(target_os = "windows")]
+    {
+        let profile = std::env::current_exe().ok()?.parent()?.join("profile");
+        profile.is_dir().then_some(profile)
+    }
+    #[cfg(not(target_os = "windows"))]
+    None
+}
+
 #[tauri::command]
 fn take_pending_open_files(state: State<PendingOpenFiles>) -> Vec<String> {
     let mut guard = state.0.lock().unwrap();
@@ -60,6 +70,11 @@ pub fn run() {
         }
     }
 
+    let mut context = tauri::generate_context!();
+    if let Some(profile) = portable_profile_path() {
+        use tauri::utils::config::AppDirectoriesOverride;
+        context.config_mut().app.app_directories_override = Some(AppDirectoriesOverride::Root(profile));
+    }
     let builder = tauri::Builder::default();
 
     builder
@@ -149,6 +164,6 @@ pub fn run() {
             #[cfg(desktop)]
             cmd::mcp::mcp_stdio_stop,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }

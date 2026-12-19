@@ -9,6 +9,11 @@ import { ReferenceBlockNode } from "@/core/stage/stageObject/entity/ReferenceBlo
 
 export class ControllerEntityResizeClass extends ControllerClass {
   private changeSizeEntity: Entity | null = null;
+
+  public isResizing(entity: Entity) {
+    return this.changeSizeEntity === entity;
+  }
+
   public mousedown: (event: MouseEvent) => void = (event) => {
     if (!(event.button == 0)) {
       return;
@@ -53,8 +58,9 @@ export class ControllerEntityResizeClass extends ControllerClass {
     const diff = pressWorldLocation.subtract(this.lastMoveLocation);
 
     // 对所有支持缩放的实体类型调用resizeHandle方法
-    if (
-      this.changeSizeEntity instanceof TextNode ||
+    if (this.changeSizeEntity instanceof TextNode) {
+      this.changeSizeEntity.resizeHandle(diff, this.project.textNodeRenderer.hasRenderedLatex(this.changeSizeEntity));
+    } else if (
       this.changeSizeEntity instanceof ImageNode ||
       this.changeSizeEntity instanceof SvgNode ||
       this.changeSizeEntity instanceof MediaNode ||
@@ -74,12 +80,17 @@ export class ControllerEntityResizeClass extends ControllerClass {
     // if (this.changeSizeEntity instanceof TextNode) {
     //   this.project.effects.addEffect(new EntityDashTipEffect(50, this.changeSizeEntity.getResizeHandleRect()));
     // }
-    this.changeSizeEntity = null;
+    this.finishResize();
     // const pressWorldLocation = this.project.renderer.transformView2World(new Vector(event.clientX, event.clientY));
   };
 
   public mouseMoveOutWindowForcedShutdown(_outsideLocation: Vector) {
     super.mouseMoveOutWindowForcedShutdown(_outsideLocation);
+    this.finishResize();
+  }
+
+  private finishResize() {
+    if (this.changeSizeEntity instanceof TextNode) this.project.renderer.requestRedraw();
     this.changeSizeEntity = null;
   }
 }

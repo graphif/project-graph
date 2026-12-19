@@ -18,6 +18,7 @@ export class Effects {
 
   private effects: Effect[] = [];
   private lastMoveShadowTime = -Infinity;
+  private lastRenderedFrame = -1;
 
   public addMoveShadow(rectangle: Rectangle, delta: Vector) {
     const now = performance.now();
@@ -44,11 +45,15 @@ export class Effects {
   }
 
   tick() {
+    const frame = this.project.renderer.frameIndex;
+    const shouldRender = frame !== this.lastRenderedFrame;
+    this.lastRenderedFrame = frame;
+    if (this.effects.length === 0) return;
     // 清理过时特效
     this.effects = this.effects.filter((effect) => !effect.timeProgress.isFull);
     for (const effect of this.effects) {
       effect.tick(this.project);
-      effect.render(this.project);
+      if (shouldRender) effect.render(this.project);
     }
   }
 }

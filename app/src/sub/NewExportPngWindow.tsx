@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { Project } from "@/core/Project";
 import { GenerateScreenshot } from "@/core/service/dataGenerateService/generateScreenshot";
+import { prepareLatexExport } from "@/core/service/dataGenerateService/stageExportEngine/prepareLatexExport";
 import { createSubWindow } from "@/core/subWindowOpen";
 import { activeResourceTabAtom } from "@/state";
 import { Vector } from "@graphif/data-structures";
@@ -32,6 +33,7 @@ export default function NewExportPngWindow() {
         toast.warning("没有选中任何内容");
         return;
       }
+      await prepareLatexExport(project, selectedEntities);
 
       // 保存原始选中状态
       const originalSelectedObjects = project.stageManager.getSelectedStageObjects().map((obj) => obj.uuid);
@@ -73,8 +75,7 @@ export default function NewExportPngWindow() {
         });
       }
     } catch (error) {
-      console.error("导出PNG失败", error);
-      toast.error("导出PNG失败");
+      toast.error("导出 PNG 失败", { description: error instanceof Error ? error.message : String(error) });
     } finally {
       setIsExporting(false);
     }

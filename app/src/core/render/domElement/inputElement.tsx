@@ -32,6 +32,7 @@ export class InputElement {
       const inputElement = document.createElement("input");
       inputElement.type = "text";
       inputElement.value = defaultValue;
+      inputElement.addEventListener("dragstart", (event) => event.preventDefault());
 
       inputElement.style.zIndex = "9999";
       inputElement.style.position = "fixed";
@@ -156,6 +157,8 @@ export class InputElement {
     return new Promise((resolve) => {
       const textareaElement = document.createElement("textarea");
       textareaElement.value = defaultValue;
+      // WebView2 can hand a selection drag to the Windows board drop target as plain text.
+      textareaElement.addEventListener("dragstart", (event) => event.preventDefault());
 
       textareaElement.id = "pg-textarea";
       textareaElement.autocomplete = "off"; // 禁止使用自动填充内容，防止影响输入体验
