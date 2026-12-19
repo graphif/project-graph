@@ -66,7 +66,7 @@ func NewWindow(w *Workspace, setup Setup) *Window {
 	win.inspector = ui.NewSignal[*inspection](nil)
 	win.media = ui.NewSignal[*mediaView](nil)
 	win.loaded = ui.NewSignal(0)
-	win.Host = &extension.Host{Catalog: w.Editor, Changed: win.reload}
+	win.Host = &extension.Host{Catalog: w.Editor, Changed: win.reload, RegisterMenus: w.Menus.RegisterExtension}
 	w.Changed = win.refresh
 	w.Attach = win.attach
 	w.Observe = win.observe

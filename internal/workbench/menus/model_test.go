@@ -7,7 +7,69 @@ import (
 	"github.com/egoist/mygo/ui"
 	p "github.com/graphif/project-graph/internal/platform"
 	m "github.com/graphif/project-graph/internal/workbench/menus"
+	"github.com/graphif/project-graph/sdk"
 )
+
+func TestExtensionMenus(t *testing.T) {
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	var cmds p.Commands
+	c := m.Catalog{Commands: &cmds}
+	for _, surface := range []m.Surface{m.Bar, m.Popup, m.Pie} {
+		_, err := c.Menus.Register("host", p.ID("host:"+surface), m.Definition{Surface: surface, Items: []p.ID{"host:base", "", ""}})
+		check(err)
+	}
+	_, err := cmds.Register("addon", "addon:create", p.Command{Title: "新增", Run: func(context.Context, p.Invocation, p.Args) error { return nil }})
+	check(err)
+	slot := 2
+	contrib := sdk.Contributions{MenuEntries: []sdk.MenuEntry{{ID: "addon:dynamic", Dynamic: "addon:choices"}, {ID: "addon:new", Command: "addon:create"}}, MenuProviders: []sdk.MenuProvider{{ID: "addon:choices", Items: []sdk.MenuEntry{{ID: "addon:optional", Command: "addon:create", When: "addon:open"}}}}, Menus: []sdk.MenuMount{
+		{ID: "addon:bar", Menu: "host:bar", Entry: "addon:new", After: "host:base"},
+		{ID: "addon:popup", Menu: "host:context", Entry: "addon:dynamic"},
+		{ID: "addon:pie", Menu: "host:pie", Entry: "addon:new", Slot: &slot},
+	}}
+	in := p.Invocation{Scope: &p.Scope{Values: map[p.ID]any{"addon:open": true}}}
+	opts := m.Overrides{Items: map[p.ID][]p.ID{"host:bar": {"user:other", "host:base"}}}
+	get := func(id p.ID) []m.Item {
+		t.Helper()
+		items, err := c.Resolve(t.Context(), id, in, opts)
+		check(err)
+		return items
+	}
+	for range 2 {
+		stop, err := c.RegisterExtension("addon", contrib)
+		check(err)
+		if len(get("host:bar")) != 1 || len(get("host:context")) != 1 || get("host:pie")[2].ID != "addon:new" {
+			t.Fatal("missing extension menus")
+		}
+		in.Scope.Values["addon:open"] = false
+		if len(get("host:context")) != 0 {
+			t.Fatal("stale dynamic entry")
+		}
+		in.Scope.Values["addon:open"] = true
+		opts.Items["host:pie"] = []p.ID{"addon:new", "", ""}
+		if get("host:pie")[0].ID != "addon:new" || get("host:pie")[2].ID != "" {
+			t.Fatal("custom layout")
+		}
+		opts.Removed = map[p.ID]map[p.ID]bool{"host:bar": {"addon:new": true}}
+		if len(get("host:bar")) != 0 {
+			t.Fatal("hidden entry")
+		}
+		stop()
+		if get("host:pie")[0].ID != "" || len(get("host:context")) != 0 {
+			t.Fatal("residual menu")
+		}
+		delete(opts.Items, "host:pie")
+		opts.Removed = nil
+	}
+	slot = 100
+	if _, err := c.RegisterExtension("addon", contrib); err == nil || len(c.Entries.IDs()) != 0 || len(c.Providers.IDs()) != 0 || len(c.Mounts.IDs()) != 0 {
+		t.Fatal("failed installation leaked contributions")
+	}
+}
 
 func TestMenuLifecycle(t *testing.T) {
 	var cmds p.Commands

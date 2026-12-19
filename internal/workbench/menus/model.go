@@ -37,14 +37,16 @@ type Definition struct {
 type Provider func(context.Context, p.Invocation) ([]Entry, error)
 type Catalog struct {
 	Commands  *p.Commands
+	Mounts    p.Registry[Mount]
 	Entries   p.Registry[Entry]
 	Menus     p.Registry[Definition]
 	Providers p.Registry[Provider]
 }
 type Overrides struct {
-	Hidden  map[p.ID]bool   `json:"hidden,omitempty"`
-	Items   map[p.ID][]p.ID `json:"items,omitempty"`
-	Entries map[p.ID]Entry  `json:"entries,omitempty"`
+	Hidden  map[p.ID]bool          `json:"hidden,omitempty"`
+	Removed map[p.ID]map[p.ID]bool `json:"removed,omitempty"`
+	Items   map[p.ID][]p.ID        `json:"items,omitempty"`
+	Entries map[p.ID]Entry         `json:"entries,omitempty"`
 }
 type Item struct {
 	Entry
@@ -66,9 +68,9 @@ func (c *Catalog) resolve(ctx context.Context, id p.ID, in p.Invocation, opts Ov
 	}
 	stack[id] = true
 	defer delete(stack, id)
-	ids := def.Items
-	if custom, ok := opts.Items[id]; ok {
-		ids = custom
+	ids, err := c.Order(id, opts)
+	if err != nil {
+		return nil, err
 	}
 	if def.Surface == Pie && (len(ids) > 32 || len(ids) == 0) {
 		return nil, fmt.Errorf("饼盘需要 1 至 32 个槽位")
@@ -99,6 +101,12 @@ func (c *Catalog) resolve(ctx context.Context, id p.ID, in p.Invocation, opts Ov
 			children, err := provider(ctx, in)
 			if err != nil {
 				return err
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if _, ok := c.Providers.Get(entry.Dynamic); !ok {
+				return nil
 			}
 			for _, child := range children {
 				if child.Dynamic != "" {
@@ -142,6 +150,9 @@ func (c *Catalog) resolve(ctx context.Context, id p.ID, in p.Invocation, opts Ov
 		entry, ok := opts.Entries[key]
 		if !ok {
 			entry, _ = c.Entries.Get(key)
+		}
+		if opts.Removed[id][key] {
+			entry = Entry{}
 		}
 		if err := add(entry); err != nil {
 			return nil, err

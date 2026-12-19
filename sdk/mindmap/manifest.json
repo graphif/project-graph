@@ -14,6 +14,18 @@
       {"id":"mindmap:create.topic","type":"mindmap:topic","title":"创建思维导图主题","edit":true},
       {"id":"mindmap:create.branch","type":"mindmap:branch","title":"思维导图分支","relation":true,"properties":{"arrow":"none"}}
     ],
+    "menuEntries": [
+      {"id":"mindmap:new","command":"mindmap:create.topic","icon":"tree"},
+      {"id":"mindmap:actions","dynamic":"mindmap:context"}
+    ],
+    "menuProviders": [{"id":"mindmap:context","items":[
+      {"id":"mindmap:empty","command":"mindmap:create.topic","when":"prg:selection.count == 0"},
+      {"id":"mindmap:arrange","command":"mindmap:layout.tree","when":"prg:selection.count > 0"}
+    ]}],
+    "menus": [
+      {"id":"mindmap:bar","menu":"prg:menu.graph","entry":"mindmap:new","after":"prg:workbench.create"},
+      {"id":"mindmap:popup","menu":"prg:menu.context","entry":"mindmap:actions","after":"prg:object.create"}
+    ],
     "renderers": [{"id":"mindmap:topic","fill":"#cce8db","stroke":"#247057","textKey":"text","radius":28}],
     "commands": [{"id":"mindmap:layout.tree","title":"思维导图布局","export":"layout","when":"prg:selection.count > 0"}],
     "keybindings": [{"command":"mindmap:layout.tree","key":"mod+alt+l","when":"prg:editor.focus"}],

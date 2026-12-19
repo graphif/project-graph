@@ -210,9 +210,13 @@ func (w *Window) preferences(panel ui.Element) {
 				if opt.Menus.Entries == nil {
 					opt.Menus.Entries = map[p.ID]m.Entry{}
 				}
-				items, custom := opt.Menus.Items[id]
-				if !custom {
-					items = slices.Clone(def.Items)
+				items, err := w.Menus.Order(id, opt.Menus)
+				if err != nil {
+					ui.Text(err.Error())
+					return
+				}
+				if opt.Menus.Removed == nil {
+					opt.Menus.Removed = map[p.ID]map[p.ID]bool{}
 				}
 				update := func() { opt.Menus.Items[id] = items; refresh() }
 				var choices []string
@@ -244,7 +248,16 @@ func (w *Window) preferences(panel ui.Element) {
 						}
 						update()
 					})
-					m.Button("恢复默认", "undo", false, func() { items = slices.Clone(def.Items); delete(opt.Menus.Items, id); refresh() })
+					m.Button("恢复默认", "undo", false, func() {
+						delete(opt.Menus.Items, id)
+						delete(opt.Menus.Removed, id)
+						items, err = w.Menus.Order(id, opt.Menus)
+						if err != nil {
+							w.report(err)
+							return
+						}
+						refresh()
+					})
 				})
 				ui.DynamicOn(version.Get, func(_ int) {
 					for i, key := range items {
@@ -274,6 +287,12 @@ func (w *Window) preferences(panel ui.Element) {
 								}
 							})
 							m.Button("移除入口", "trash", true, func() {
+								if key != "" && key.Owner() != "user" {
+									if opt.Menus.Removed[id] == nil {
+										opt.Menus.Removed[id] = map[p.ID]bool{}
+									}
+									opt.Menus.Removed[id][key] = true
+								}
 								if def.Surface == m.Pie {
 									items[i] = ""
 								} else {

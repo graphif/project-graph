@@ -20,10 +20,11 @@ import (
 )
 
 type Host struct {
-	Catalog    *e.Catalog
-	Panels     p.Registry[sdk.Panel]
-	extensions p.Registry[string]
-	Changed    func()
+	Catalog       *e.Catalog
+	Panels        p.Registry[sdk.Panel]
+	extensions    p.Registry[string]
+	Changed       func()
+	RegisterMenus func(string, sdk.Contributions) (p.Release, error)
 }
 
 type Package struct {
@@ -211,6 +212,13 @@ func (h *Host) attach(pkg *Package) (p.Release, error) {
 			fields[field.ID] = true
 		}
 		stop, err := h.Panels.Register(m.ID, p.ID(panel.ID), panel)
+		if err != nil {
+			return nil, err
+		}
+		group.Add(stop)
+	}
+	if h.RegisterMenus != nil {
+		stop, err := h.RegisterMenus(m.ID, m.Contributes)
 		if err != nil {
 			return nil, err
 		}
