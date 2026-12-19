@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -13,6 +14,30 @@ import (
 	d "github.com/graphif/project-graph/internal/platform/documents"
 	r "github.com/graphif/project-graph/internal/platform/resources"
 )
+
+type fileJob struct {
+	label  string
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+func (w *Window) beginFile(label string) *fileJob {
+	ctx, cancel := context.WithCancel(w.lifetime)
+	job := &fileJob{label, ctx, cancel}
+	w.jobs = append(w.jobs, job)
+	w.jobVersion.Update(func(n int) int { return n + 1 })
+	return job
+}
+func (w *Window) finishFile(job *fileJob, err error) {
+	job.cancel()
+	if i := slices.Index(w.jobs, job); i >= 0 {
+		w.jobs = slices.Delete(w.jobs, i, i+1)
+		w.jobVersion.Update(func(n int) int { return n + 1 })
+	}
+	if !errors.Is(err, context.Canceled) {
+		w.report(err)
+	}
+}
 
 func (w *Window) observe(tab *Tab) p.Release {
 	ctx := w.Context
@@ -72,37 +97,53 @@ func (w *Window) filters() ([]mygo.FileFilter, string) {
 	return filters, ext
 }
 func (w *Window) Open(uri base.URI) {
+	w.openFile(uri, false)
+}
+func (w *Window) openFile(uri base.URI, draft bool) {
 	filters, _ := w.filters()
 	if uri.Scheme() == "" && w.Setup.LocalURI == nil {
 		w.report(fmt.Errorf("请选择已注册的资源地址"))
 		return
 	}
+	job := w.beginFile("打开")
 	go func() {
 		var err error
 		if uri.Scheme() == "" {
 			paths, e := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: w.Native, Title: "打开工程", Filters: filters})
-			if e != nil {
-				w.Context.Post(func() { w.report(e) })
-				return
-			}
-			if len(paths) == 0 {
+			if e != nil || len(paths) == 0 {
+				w.Context.Post(func() { w.finishFile(job, e) })
 				return
 			}
 			uri, err = w.Setup.LocalURI(paths[0])
 			if err != nil {
-				w.Context.Post(func() { w.report(err) })
+				w.Context.Post(func() { w.finishFile(job, err) })
 				return
 			}
 		}
-		h, err := w.Documents.Open(context.Background(), uri)
+		h, err := w.Documents.Open(job.ctx, uri)
+		// A window can close after Open succeeds but before its UI callback runs.
+		var abandon func() bool
+		if err == nil {
+			abandon = context.AfterFunc(job.ctx, func() { h.Close(true) })
+		}
 		w.Context.Post(func() {
+			defer func() { w.finishFile(job, err) }()
 			if err != nil {
-				w.report(err)
 				return
 			}
-			if err = w.Add(context.Background(), h, false); err != nil {
-				w.report(err)
+			if !abandon() {
 				return
+			}
+			if err = job.ctx.Err(); err != nil {
+				h.Close(true)
+				return
+			}
+			if err = w.Add(job.ctx, h, draft); err != nil {
+				return
+			}
+			if draft && w.Current.Draft {
+				w.Current.Name = "恢复副本 · " + h.Binding().Title
+				w.refresh()
 			}
 			if id, ok := strings.CutPrefix(uri.Fragment(), "node="); ok {
 				v := w.Current.Stage().View
@@ -137,14 +178,18 @@ func (w *Window) writeFile(tab *Tab, as, export bool, uri base.URI, after func()
 	if export {
 		title = "导出副本"
 	}
-	w.status.Set("正在保存…")
+	label := "保存"
+	if export {
+		label = "导出"
+	}
+	job := w.beginFile(label)
 	go func() {
 		var err error
 		if choose {
 			var name string
 			name, err = mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: w.Native, Title: title, DefaultPath: "项目" + ext, Filters: filters})
 			if err == nil && name == "" {
-				w.Context.Post(w.refresh)
+				w.Context.Post(func() { w.finishFile(job, nil) })
 				return
 			}
 			if err == nil {
@@ -153,14 +198,18 @@ func (w *Window) writeFile(tab *Tab, as, export bool, uri base.URI, after func()
 		}
 		if err == nil {
 			if export {
-				err = tab.Handle.Export(context.Background(), uri, w.Documents.FormatFor(uri), choose)
+				err = tab.Handle.Export(job.ctx, uri, w.Documents.FormatFor(uri), choose)
 			} else if as {
-				err = tab.Handle.SaveAs(context.Background(), uri, w.Documents.FormatFor(uri), choose)
+				err = tab.Handle.SaveAs(job.ctx, uri, w.Documents.FormatFor(uri), choose)
 			} else {
-				err = tab.Handle.Save(context.Background())
+				err = tab.Handle.Save(job.ctx)
 			}
 		}
 		w.Context.Post(func() {
+			w.finishFile(job, err)
+			if !slices.Contains(w.Tabs, tab) {
+				return
+			}
 			if err == nil && as && !export {
 				tab.Draft = false
 				for _, stage := range tab.Stages {
@@ -169,7 +218,6 @@ func (w *Window) writeFile(tab *Tab, as, export bool, uri base.URI, after func()
 					stage.View.Scope.Capabilities["prg:document.save"] = true
 				}
 			}
-			w.report(err)
 			w.refresh()
 			if err == nil && after != nil {
 				after()
@@ -178,7 +226,7 @@ func (w *Window) writeFile(tab *Tab, as, export bool, uri base.URI, after func()
 	}()
 }
 func (w *Window) schedule() {
-	if w.Draft == nil {
+	if w.Draft == nil || w.lifetime.Err() != nil {
 		return
 	}
 	w.timer = time.AfterFunc(20*time.Second, func() {
@@ -192,7 +240,7 @@ func (w *Window) schedule() {
 			go func() {
 				for _, h := range jobs {
 					target := w.Draft("recovery-" + h.Document.ID())
-					if err := h.Recovery(context.Background(), target); err != nil {
+					if err := h.Recovery(w.lifetime, target); err != nil && w.lifetime.Err() == nil {
 						w.Context.Post(func() { w.report(fmt.Errorf("恢复副本写入失败: %w", err)) })
 					}
 				}

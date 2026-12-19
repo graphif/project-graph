@@ -68,7 +68,7 @@ func TestTargetPresetSettings(t *testing.T) {
 	}
 	tt := ui.NewTester(win.Show, 1120, 780)
 	defer tt.Close()
-	for _, name := range []string{"设置", "创建", "右拖到空白", "mindmap:create.branch", "目标节点预设", "mindmap:create.topic", "应用设置"} {
+	for _, name := range []string{"设置", "创建", "右拖到空白", "思维导图分支", "目标节点预设", "创建思维导图主题", "应用设置"} {
 		if err := tt.Click(name); err != nil {
 			t.Fatal(name, err, tt.Texts())
 		}
@@ -79,6 +79,67 @@ func TestTargetPresetSettings(t *testing.T) {
 	double, _ := v.Resolve("primary.double.empty")
 	if !ok || b.Action.Args["preset"] != "mindmap:create.branch" || b.Action.Args["targetPreset"] != "mindmap:create.topic" || double.Action.Args["preset"] != "prg:create.text" {
 		t.Fatal(b, double)
+	}
+}
+
+func TestSettingsTabsPreserveInput(t *testing.T) {
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	app, err := newDesktop(t.TempDir())
+	check(err)
+	win, release, err := app.window()
+	check(err)
+	defer release()
+	tt := ui.NewTester(win.Show, 760, 520)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	check(tt.Click("设置"))
+	check(tt.Click("画布"))
+	for _, title := range []string{"创建", "快捷键", "菜单栏", "右键菜单", "饼盘", "画布"} {
+		tt.Key(0, ui.KeyRight)
+		if !tt.Focused(title) {
+			t.Fatal(title, tt.Texts())
+		}
+	}
+	tt.Key(0, ui.KeyEnd)
+	if !tt.Focused("饼盘") {
+		t.Fatal("End")
+	}
+	tt.Key(0, ui.KeyHome)
+	if !tt.Focused("画布") {
+		t.Fatal("Home")
+	}
+	check(tt.Click("快捷键"))
+	check(tt.Click("绑定按键"))
+	tt.Type("alt+j")
+	check(tt.Click("菜单栏"))
+	check(tt.Click("菜单标题"))
+	tt.Type("我的命令")
+	check(tt.Click("右键菜单"))
+	check(tt.Click("菜单标题"))
+	if tt.TextInputState().Text != "" {
+		t.Fatal("draft leaked into another menu")
+	}
+	check(tt.Click("菜单栏"))
+	check(tt.Click("菜单标题"))
+	if tt.TextInputState().Text != "我的命令" {
+		t.Fatal("menu draft lost", tt.Texts())
+	}
+	check(tt.Click("快捷键"))
+	check(tt.Click("绑定按键"))
+	if tt.TextInputState().Text != "alt+j" {
+		t.Fatal("binding draft lost", tt.Texts())
+	}
+	check(tt.Click("取消"))
+	check(tt.Click("设置"))
+	check(tt.Click("快捷键"))
+	check(tt.Click("绑定按键"))
+	if tt.TextInputState().Text != "" {
+		t.Fatal("cancelled draft still present")
 	}
 }
 

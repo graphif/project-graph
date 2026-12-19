@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	e "github.com/graphif/project-graph/internal/editor"
 	"github.com/graphif/project-graph/internal/extension"
 	p "github.com/graphif/project-graph/internal/platform"
 	m "github.com/graphif/project-graph/internal/workbench/menus"
@@ -56,7 +57,7 @@ func (w *Window) Disable() {
 	}
 }
 func (w *Window) extensionPanel(panel ui.Element) {
-	panel.Label("扩展管理").Style(s.Width(480))
+	panel.Label("扩展管理").Style(s.Width(480), s.MaxHeight(s.Percent(92)), panelMotion)
 	heading("extension", "扩展管理")
 	ui.DynamicOn(w.loaded.Get, func(_ int) {
 		for _, id := range w.Host.Installed() {
@@ -66,18 +67,23 @@ func (w *Window) extensionPanel(panel ui.Element) {
 			spec, _ := w.Host.Panels.Get(id)
 			heading("tree", spec.Title)
 			values := map[string]*ui.Signal[string]{}
-			for _, control := range spec.Fields {
-				value := ui.NewSignal(control.Value)
-				values[control.ID] = value
-				field("pencil", control.Label, func() {
-					if control.Type == "select" {
-						ui.Select(value, control.Options).Label(control.Label)
-					} else {
-						ui.TextInput(value).Label(control.Label).Style(s.Width(150))
-					}
-				})
-			}
-			m.Button("应用布局", "tree", false, func() {
+			ui.Form(func() {
+				for _, control := range spec.Fields {
+					value := ui.NewSignal(control.Value)
+					values[control.ID] = value
+					ui.Field(control.Label, func() {
+						switch control.Type {
+						case "select":
+							ui.Select(value, control.Options).Label(control.Label)
+						case "numberInput":
+							numberField(control.Label, value, e.NumberRange{Min: -1e9, Max: 1e9, Step: 1})
+						default:
+							ui.TextInput(value).Label(control.Label).Style(s.Width(150))
+						}
+					})
+				}
+			})
+			m.Primary("应用布局", "tree", func() {
 				args := p.Args{}
 				for key, sig := range values {
 					args[key] = sig.Peek()
@@ -91,7 +97,7 @@ func (w *Window) extensionPanel(panel ui.Element) {
 			m.Button("安装思维导图示例", "tree", false, func() { w.report(w.Install(w.Setup.Example)) })
 		}
 		if w.Setup.Package != nil {
-			m.Button("从目录加载扩展", "open", false, func() {
+			loadPackage := func() {
 				go func() {
 					dirs, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: w.Native, Title: "选择含 manifest.json 的目录", Directory: true})
 					if err != nil {
@@ -111,7 +117,12 @@ func (w *Window) extensionPanel(panel ui.Element) {
 						w.report(w.Install(dir))
 					})
 				}()
-			})
+			}
+			if len(w.Host.Panels.IDs()) == 0 {
+				ui.PrimaryButton("从目录加载扩展").OnClick(loadPackage)
+			} else {
+				m.Button("从目录加载扩展", "open", false, loadPackage)
+			}
 		}
 	})
 }

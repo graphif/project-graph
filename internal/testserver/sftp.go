@@ -1,8 +1,10 @@
 package testserver
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -17,6 +19,11 @@ import (
 
 func SFTP(t testing.TB) (string, int, string) {
 	t.Helper()
+	return SFTPWithKey(t, nil)
+}
+
+func SFTPWithKey(t testing.TB, allowed ssh.PublicKey) (string, int, string) {
+	t.Helper()
 	_, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -25,7 +32,15 @@ func SFTP(t testing.TB) (string, int, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := &ssh.ServerConfig{NoClientAuth: true}
+	config := &ssh.ServerConfig{NoClientAuth: allowed == nil}
+	if allowed != nil {
+		config.PublicKeyCallback = func(_ ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+			if !bytes.Equal(allowed.Marshal(), key.Marshal()) {
+				return nil, errors.New("unexpected test key")
+			}
+			return nil, nil
+		}
+	}
 	config.AddHostKey(key)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -10,7 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/graphif/project-graph/internal/base"
 	g "github.com/graphif/project-graph/internal/graph"
-	p "github.com/graphif/project-graph/internal/platform"
+	r "github.com/graphif/project-graph/internal/platform/resources"
 	m "github.com/graphif/project-graph/internal/workbench/menus"
 )
 
@@ -19,13 +20,13 @@ func heading(icon, title string) {
 }
 func (w *Window) dialogs() {
 	ui.DialogFor(w.message, func(msg string, panel ui.Element) {
-		panel.Label("操作提示")
+		panel.Label("操作提示").Style(panelMotion)
 		heading("info", "操作提示")
 		ui.Text(msg).Style(s.MaxWidth(480))
-		m.Button("关闭", "close", false, func() { w.message.Set("") })
+		ui.PrimaryButton("关闭").OnClick(func() { w.message.Set("") }).Focus()
 	})
 	ui.DialogFor(w.closing, func(tab *Tab, panel ui.Element) {
-		panel.Label("保存更改")
+		panel.Label("保存更改").Style(panelMotion)
 		heading("save", "保存对「"+tab.Title()+"」的更改？")
 		closeTab := func(discard bool) {
 			w.closing.Set(nil)
@@ -39,36 +40,16 @@ func (w *Window) dialogs() {
 				w.report(w.New(context.Background()))
 			}
 		}
-		ui.Row().Style(s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 			m.Button("取消", "close", false, func() { w.quitting = false; w.closing.Set(nil) })
-			m.Button("放弃更改", "trash", false, func() { closeTab(true) })
-			m.Button("保存", "save", false, func() { w.Save(tab, tab.Draft, base.URI{}, func() { closeTab(false) }) })
+			m.Button("放弃更改", "trash", false, func() { closeTab(true) }).Style(s.TextColor(s.Palette.Danger))
+			ui.PrimaryButton("保存").OnClick(func() { w.Save(tab, tab.Draft, base.URI{}, func() { closeTab(false) }) }).Focus()
 		})
 	})
-	ui.Dialog(w.location, func(panel ui.Element) {
-		panel.Label("资源地址").Style(s.Width(520))
-		heading("link", "打开或另存到资源地址")
-		address := ui.NewSignal("")
-		goTo := func(save bool) {
-			u, err := base.ParseURI(strings.TrimSpace(address.Peek()))
-			if err != nil {
-				w.report(err)
-				return
-			}
-			w.location.Set(false)
-			if save {
-				w.Save(w.Current, true, u, nil)
-			} else {
-				w.Open(u)
-			}
-		}
-		ui.TextInput(address).OnSubmit(func() { goTo(false) }).Placeholder("scheme://host/path.prg").Label("资源 URI").Focus()
-		ui.Row().Style(s.Gap(8)).Children(func() {
-			m.Button("打开", "open", false, func() { goTo(false) })
-			m.Button("另存为", "save-as", false, func() { goTo(true) })
-		})
+	ui.DialogFor(w.remote, func(browser *remotePicker, panel ui.Element) {
+		panel.Label(browser.title).Style(s.Width(s.Percent(96)), s.Height(s.Percent(94)), s.MaxWidth(1040), s.MaxHeight(680), s.Padding(0), s.Overflow(s.Clip), panelMotion)
+		browser.show()
 	})
-	ui.Dialog(w.palette, w.quickView)
 	ui.Dialog(w.settings, w.preferences)
 }
 
@@ -103,23 +84,6 @@ func (w *Window) QuickHelp(_ string) []Result {
 			continue
 		}
 		list = append(list, Result{provider.Prefix + "  " + provider.Title, provider.Icon, func() { w.Quick(provider.Prefix + " ") }})
-	}
-	return list
-}
-func (w *Window) CommandResults(search string) []Result {
-	if w.Current == nil {
-		return nil
-	}
-	v := w.Current.Stage().View
-	var list []Result
-	in := v.Invocation("palette")
-	for _, id := range w.Editor.Commands.Search(search) {
-		cmd, _ := w.Editor.Commands.Get(id)
-		action := p.Action{Command: id}
-		if cmd.Run == nil && len(cmd.Macro) == 0 || !w.Editor.Commands.Available(action, in) {
-			continue
-		}
-		list = append(list, Result{cmd.Title, cmd.Icon, func() { w.Execute(action) }})
 	}
 	return list
 }
@@ -167,39 +131,54 @@ func (w *Window) LocationResults(q string) []Result {
 	}
 	return list
 }
+func (w *Window) FileTitle(u base.URI) string {
+	if resource, err := w.Documents.Resources.Lookup(u); err == nil && resource.Title != "" {
+		return resource.Title
+	}
+	if u.Path() != "" && u.Path() != "/" {
+		return u.Path()
+	}
+	return u.Authority()
+}
+
 func (w *Window) FileResults(q string) []Result {
 	var list []Result
 	for _, u := range w.Documents.Recent() {
-		if strings.Contains(strings.ToLower(u.String()), strings.ToLower(q)) {
-			list = append(list, Result{u.String(), "file", func() { w.Open(u) }})
+		title := w.FileTitle(u)
+		if strings.Contains(strings.ToLower(title+" "+u.Path()+" "+u.String()), strings.ToLower(q)) {
+			list = append(list, Result{title, "file", func() { w.Open(u) }})
 		}
 	}
-	drafts, err := w.Drafts(context.Background())
-	if err != nil {
-		list = append(list, Result{err.Error(), "info", func() {}})
-	}
-	for _, file := range drafts {
-		if strings.Contains(file.Name, q) {
-			list = append(list, Result{file.Modified.Format("01-02 15:04") + "   " + file.Name, "clock", func() { w.Open(file.URI) }})
+	for _, entry := range w.draftResults.Get() {
+		if strings.Contains(strings.ToLower(entry.Title), strings.ToLower(q)) {
+			list = append(list, entry)
 		}
 	}
 	return list
 }
-func (w *Window) quickView(panel ui.Element) {
-	panel.Label("快速访问").Style(s.Width(540), s.Height(428))
-	heading("commands", "快速访问")
-	run := func(result Result) { w.palette.Set(false); result.Run() }
-	ui.TextInput(w.query).OnSubmit(func() {
-		results := w.results(w.query.Peek())
-		if len(results) > 0 {
-			run(results[0])
+func (w *Window) loadDrafts(ctx context.Context) []Result {
+	var list []Result
+	drafts, err := w.Drafts(ctx)
+	if err != nil {
+		list = append(list, Result{err.Error(), "info", func() {}})
+	}
+	slices.SortStableFunc(drafts, func(a, b r.Info) int { return b.Modified.Compare(a.Modified) })
+	for _, file := range drafts {
+		if ctx.Err() != nil {
+			return nil
 		}
-	}).Placeholder("> 命令    @ 节点    # 标签    : 坐标    = 计算    ? 帮助").Label("搜索命令和节点").Focus()
-	ui.ScrollView().Style(s.Grow(1), s.Gap(5)).Children(func() {
-		ui.DynamicOn(w.query.Get, func(q string) {
-			for _, result := range w.results(q) {
-				m.Button(result.Title, result.Icon, false, func() { run(result) })
+		label := file.Modified.Format("01-02 15:04") + "   " + file.Name
+		meta, err := w.Documents.Manifest(ctx, file.URI)
+		if err != nil {
+			label += " · " + err.Error()
+		} else if src := meta.String("source"); src != "" {
+			recovered, err := time.Parse(time.RFC3339Nano, meta.String("recoveredAt"))
+			if err != nil {
+				recovered = file.Modified
 			}
-		})
-	})
+			label = fmt.Sprintf("恢复 · %s · 版本 %s · %s", src, meta["sourceRevision"], recovered.Local().Format("2006-01-02 15:04"))
+		}
+		list = append(list, Result{label, "clock", func() { w.openFile(file.URI, true) }})
+	}
+	return list
 }

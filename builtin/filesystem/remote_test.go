@@ -40,6 +40,14 @@ func TestSFTP(t *testing.T) {
 	if _, err = fs.Write(ctx, uri, bytes.NewBufferString("third"), r.Options{Expected: one.Version}); !errors.Is(err, r.ErrConflict) {
 		t.Fatal(err)
 	}
+	places := fs.Locations()
+	if len(places) != 1 {
+		t.Fatal(places)
+	}
+	entries, err := fs.List(ctx, places[0].Root)
+	if err != nil || len(entries) != 1 || entries[0].Name != "graph.prg" || entries[0].Size != 6 {
+		t.Fatal("listing", entries, err)
+	}
 	reader, _, err := fs.Open(ctx, uri)
 	if err != nil {
 		t.Fatal(err)
@@ -59,6 +67,14 @@ func testWebDAV(t *testing.T, mode string) {
 	var stored []byte
 	version := 0
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == "PROPFIND" {
+			if req.Header.Get("Depth") != "1" || req.URL.Path != "/base/" {
+				t.Errorf("directory request: %s %s", req.URL.Path, req.Header.Get("Depth"))
+			}
+			w.WriteHeader(207)
+			io.WriteString(w, `<D:multistatus xmlns:D="DAV:"><D:response><D:href>/base/</D:href></D:response><D:response><D:href>/base/中文.prg</D:href><D:propstat><D:prop><D:getcontentlength>6</D:getcontentlength></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response><D:response><D:href>/base/docs/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>`)
+			return
+		}
 		if req.URL.Path != "/base/中文.prg" {
 			t.Error(req.URL.Path)
 			http.NotFound(w, req)
@@ -96,6 +112,10 @@ func testWebDAV(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	defer stop()
+	items, err := fs.List(t.Context(), fs.Locations()[0].Root)
+	if err != nil || len(items) != 2 || items[0].URI.Path() != "/中文.prg" || items[0].Size != 6 || !items[1].Directory || items[1].URI.Path() != "/docs" {
+		t.Fatal("listing", items, err)
+	}
 	uri, _ := base.ParseURI("davs://work/中文.prg")
 	ref, _ := base.ParseURI("webdavs://work/中文.prg#node=3")
 	a, _ := fs.Lookup(uri)

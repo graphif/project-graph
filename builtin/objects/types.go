@@ -83,7 +83,7 @@ func props(fields map[string]string) g.Props {
 }
 func types() []g.Type {
 	defs := []g.Type{
-		{ID: "prg:object", Version: 1, Caps: map[g.ID]bool{e.Selectable: true, e.Styleable: true, "prg:lockable": true, "prg:exportable": true}, Schema: map[string]string{"color": "string", "details": "string", "locked": "boolean", "tags": "array"}, Allows: func(o g.Object, cap g.ID) bool {
+		{ID: "prg:object", Version: 1, Caps: map[g.ID]bool{e.Selectable: true, e.Styleable: true, "prg:cuttable": true, "prg:lockable": true, "prg:exportable": true}, Schema: map[string]string{"color": "string", "details": "string", "locked": "boolean", "tags": "array"}, Allows: func(o g.Object, cap g.ID) bool {
 			if cap == e.Resizable && o.Properties.Flag("collapsed") {
 				return false
 			}
@@ -104,7 +104,7 @@ func types() []g.Type {
 		}},
 		{ID: Ink, Parent: "prg:entity", Version: 1, Title: "画笔", Renderer: "prg:render.node", Hit: hitInk, Resize: resizeInk, Schema: map[string]string{"points": "array", "strokeWidth": "number"}},
 		{ID: "prg:association", Parent: "prg:object", Version: 1, Caps: map[g.ID]bool{e.Editable: true}, TextKey: "text", Renderer: "prg:render.edge", Directions: edgeDirections, Envelope: edgeEnvelope,
-			Schema: map[string]string{"text": "string", "route": "string", "arrow": "string", "strokeWidth": "number", "endpoint": "string", "offset": "number", "tension": "number", "alpha": "number", "controls": "array", "textPosition": "number", "lineType": "string"}, Defaults: props(map[string]string{"route": "curve", "arrow": "end"}), Check: func(o g.Object) error {
+			Schema: map[string]string{"text": "string", "route": "string", "arrow": "string", "strokeWidth": "number", "endpoint": "string", "sourcePort": "string", "targetPort": "string", "offset": "number", "tension": "number", "alpha": "number", "controls": "array", "textPosition": "number", "lineType": "string"}, Defaults: props(map[string]string{"route": "curve", "arrow": "end"}), Check: func(o g.Object) error {
 				if len(o.Ends) < 2 {
 					return fmt.Errorf("连线缺少端点")
 				}
@@ -116,11 +116,11 @@ func types() []g.Type {
 				}
 				return nil
 			}},
-		{ID: Line, Parent: "prg:association", Title: "普通连线", Version: 1, Caps: map[g.ID]bool{e.Adjustable: true}},
-		{ID: Arc, Parent: "prg:association", Title: "圆弧连线", Version: 1, Defaults: props(map[string]string{"route": "arc"})},
-		{ID: Spline, Parent: "prg:association", Title: "样条连线", Version: 1, Defaults: props(map[string]string{"route": "spline"})},
+		{ID: Line, Parent: "prg:association", Title: "普通连线", Version: 1, Caps: map[g.ID]bool{e.Adjustable: true, e.Reconnectable: true}},
+		{ID: Arc, Parent: "prg:association", Title: "圆弧连线", Version: 1, Caps: map[g.ID]bool{e.Reconnectable: true}, Defaults: props(map[string]string{"route": "arc"})},
+		{ID: Spline, Parent: "prg:association", Title: "样条连线", Version: 1, Caps: map[g.ID]bool{e.Reconnectable: true}, Defaults: props(map[string]string{"route": "spline"})},
 		{ID: Multiple, Parent: "prg:association", Title: "多目标无向边", Version: 1, Defaults: props(map[string]string{"arrow": "none", "route": "line"})},
-		{ID: "prg:edge.sync", Parent: "prg:association", Title: "同步关系", Version: 1, Defaults: props(map[string]string{"route": "line", "arrow": "none"})},
+		{ID: "prg:edge.sync", Parent: "prg:association", Title: "同步关系", Version: 1, Caps: map[g.ID]bool{"prg:cuttable": false}, Defaults: props(map[string]string{"route": "line", "arrow": "none"})},
 	}
 	for _, kind := range []struct {
 		id         g.ID
@@ -193,16 +193,23 @@ func Register(c *e.Catalog) (p.Release, error) {
 		{"primary.double.empty", "", "text", ""}, {"primary.double.empty", "backquote", "point", ""},
 		{"secondary.drag.target", "", "line", ""}, {"secondary.drag.target", "c", "spline", ""},
 		{"secondary.drag.empty", "", "line", "text"}, {"secondary.click.target", "", "arc", ""},
+		{"text.tab", "", "line", "text"},
 	} {
 		cmd := g.ID("prg:object.create")
 		if strings.HasPrefix(rule.gesture, "secondary") {
 			cmd = "prg:relation.create"
+		}
+		if rule.gesture == "text.tab" {
+			cmd = "prg:tree.branch"
 		}
 		a := p.Action{Command: cmd, Args: p.Args{"preset": "prg:create." + rule.preset}}
 		if rule.target != "" {
 			a.Args["targetPreset"] = "prg:create." + rule.target
 		}
 		binding := e.Binding{Gesture: rule.gesture, Action: a}
+		if rule.gesture == "text.tab" {
+			binding.When = func(s *p.Scope) bool { return s.Can(e.WidthMode) && s.Can(e.Connectable) }
+		}
 		if rule.held != "" {
 			binding.Held = []string{rule.held}
 		}
@@ -219,6 +226,18 @@ func Register(c *e.Catalog) (p.Release, error) {
 		return nil, err
 	}
 	group.Add(pen)
+	cut, err := c.Tools.Register("prg", "prg:tool.cut", e.Tool{Title: "切割", Icon: "cut", MatchDrag: cutStarts, Begin: beginCut})
+	if err != nil {
+		group.Close()
+		return nil, err
+	}
+	group.Add(cut)
+	reshape, err := c.Tools.Register("prg", "prg:tool.reshape", e.Tool{Title: "调整连线", Icon: "route", MatchDrag: reshapeStarts, Begin: beginReshape})
+	if err != nil {
+		group.Close()
+		return nil, err
+	}
+	group.Add(reshape)
 	if err := registerEditors(c, &group); err != nil {
 		group.Close()
 		return nil, err

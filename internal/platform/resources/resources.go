@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,9 +33,15 @@ var ErrMissing = errors.New("资源不存在")
 type Caps map[ID]bool
 type Info struct {
 	Name, Version string
+	Directory     bool
 	Size          int64
 	Modified      time.Time
 	URI           URI
+}
+type Location struct {
+	Title    string
+	Root     URI
+	ReadOnly bool
 }
 type Options struct {
 	Expected    string
@@ -48,12 +56,13 @@ type Provider interface {
 	Write(context.Context, URI, io.Reader, Options) (Info, error)
 }
 type Registration struct {
-	Provider Provider
-	Scheme   string
-	Aliases  []string
-	Resolve  func(URI, string) (URI, error)
-	List     func(context.Context, URI) ([]Info, error)
-	Stat     func(context.Context, URI) (Info, error)
+	Provider  Provider
+	Scheme    string
+	Aliases   []string
+	Resolve   func(URI, string) (URI, error)
+	List      func(context.Context, URI) ([]Info, error)
+	Locations func() []Location
+	Stat      func(context.Context, URI) (Info, error)
 }
 type Service struct {
 	mu        sync.RWMutex
@@ -119,6 +128,34 @@ func (s *Service) Lookup(u URI) (Resource, error) {
 		return Resource{}, fmt.Errorf("资源缺少规范地址")
 	}
 	return Resource{Registration: *r, URI: u, Key: r.Scheme + ":" + k, Title: r.Provider.Name(u)}, nil
+}
+func (s *Service) Locations() []Location {
+	var result []Location
+	for _, id := range s.ids.IDs() {
+		reg, ok := s.ids.Get(id)
+		if ok && reg.Locations != nil {
+			result = append(result, reg.Locations()...)
+		}
+	}
+	slices.SortStableFunc(result, func(a, b Location) int { return strings.Compare(a.Title, b.Title) })
+	return result
+}
+func (s *Service) List(ctx context.Context, dir URI) ([]Info, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	resource, err := s.Lookup(dir)
+	if err != nil {
+		return nil, err
+	}
+	caps, err := resource.Provider.Capabilities(ctx, resource.URI)
+	if err != nil {
+		return nil, err
+	}
+	if !caps[Read] || !caps[Directory] || resource.List == nil {
+		return nil, fmt.Errorf("无法浏览此文件夹")
+	}
+	return resource.List(ctx, resource.URI)
 }
 func (s *Service) Capabilities(ctx context.Context, u URI) (Caps, error) {
 	if err := ctx.Err(); err != nil {

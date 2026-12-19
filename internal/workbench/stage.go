@@ -17,9 +17,9 @@ type Stage struct {
 	theme              *ui.Context
 	View               *e.View
 	Canvas             ui.Element
-	Input              *ui.TextInputElement
+	Input              *ui.TextAreaElement
 	Text               *ui.Signal[string]
-	Editing            *ui.Signal[bool]
+	Editing            *ui.Signal[string]
 	Error              func(error)
 	Context            func(ui.Point, string)
 	Focus              func()
@@ -35,7 +35,7 @@ type Stage struct {
 }
 
 func NewStage(v *e.View, report func(error)) *Stage {
-	a := &Stage{View: v, Text: ui.NewSignal(""), Editing: ui.NewSignal(false), Error: report, Grid: true}
+	a := &Stage{View: v, Text: ui.NewSignal(""), Editing: ui.NewSignal(""), Error: report, Grid: true}
 	a.drawing.stage = a
 	return a
 }
@@ -43,12 +43,9 @@ func (a *Stage) Refresh(err error) {
 	if err != nil {
 		a.Error(err)
 	}
-	if a.View.Editing != "" && !a.Editing.Peek() {
+	if id := a.View.Editing; id != a.Editing.Peek() {
 		a.Text.Set(a.View.Text())
-		a.Editing.Set(true)
-	}
-	if a.View.Editing == "" && a.Editing.Peek() {
-		a.Editing.Set(false)
+		a.Editing.Set(id)
 	}
 	a.Canvas.Repaint()
 	if a.Update != nil {
@@ -61,7 +58,7 @@ func (a *Stage) Finish() error {
 	}
 	err := a.View.CommitText(a.Text.Peek())
 	if err == nil {
-		a.Editing.Set(false)
+		a.Editing.Set("")
 		a.Canvas.Repaint()
 	}
 	return err
@@ -86,38 +83,104 @@ func (a *Stage) Show() {
 			v.Camera.Center = v.Camera.Center.Add(world.Sub(v.Camera.World(anchor)))
 			a.Canvas.Repaint()
 		}).Draw(a.Draw)
-		ui.Show(a.Editing, func() {
-			v := a.View
-			box := v.Scene.Bounds(v.Editing)
-			p := v.Camera.Screen(g.Point{X: box[0], Y: box[1]})
-			bounds := a.Canvas.Bounds()
-			width := max(100, min(max(220, float32(box[2]*v.Camera.Zoom())+36), bounds.W-16))
-			x := max(8, min(float32(p.X), bounds.W-width-8))
-			y := max(8, min(float32(p.Y), bounds.H-58))
-			a.Input = ui.TextInput(a.Text).OnSubmit(func() { a.Refresh(a.Finish()); a.Canvas.Focus() })
-			a.Input.Label("编辑对象文字").Style(s.Position(s.Absolute), s.Left(x), s.Top(y), s.Width(width), s.FontSize(20), s.Padding(10, 12)).OnKey(func(ev ui.KeyEvent) bool {
-				if ev.Key == ui.KeyEscape {
-					a.View.Editing = ""
-					a.Editing.Set(false)
-					a.Canvas.Focus()
-					a.Canvas.Repaint()
-					return true
-				}
-				return false
-			}).OnFocus(func(focus bool) {
-				if !focus && a.Editing.Peek() {
-					a.Refresh(a.Finish())
-				}
-			})
-			a.Input.Focus()
-			a.Input.SetTextSelection(0, utf8.RuneCountInString(a.Text.Peek()))
+		ui.DynamicOn(a.Editing.Get, func(id string) {
+			if id != "" {
+				a.editText()
+			}
 		})
 	})
+}
+
+func (a *Stage) editText() {
+	v := a.View
+	id := v.Editing
+	item := v.Scene.Get(id)
+	if item == nil {
+		return
+	}
+	o := item.Object
+	z := float32(v.Camera.Zoom())
+	font := float32(o.Properties.Number("fontSize", 32)) * z
+	initial := o.Bounds
+	bg := s.Transparent
+	if len(o.Ends) > 1 {
+		router, _ := v.Catalog.Render.Routers.Get(v.Pipeline.Config.Router)
+		path := v.Scene.Route(o, 1, router, r.Full, nil)
+		if len(path) > 1 {
+			pos := labelPoint(path, o.Properties.Number("textPosition", .5))
+			initial = g.Rect{pos.X - 100, pos.Y - 22, 200, 44}
+		}
+		font = 18 * z
+		bg = s.Palette.Background
+	} else if v.Catalog.Types.Can(o, e.Container) {
+		initial[3] = 48
+		font = 24 * z
+	}
+	box := ui.NewSignal(initial)
+	ui.Watch(a.Text.Get, func(value, _ string) {
+		if v.Editing != id || len(o.Ends) > 1 || v.Catalog.Types.Can(o, e.Container) {
+			return
+		}
+		box.Set(v.PreviewText(value))
+		a.Canvas.Repaint()
+	})
+	finish := func() {
+		err := a.Finish()
+		a.Refresh(err)
+		if err == nil {
+			a.Canvas.Focus()
+		}
+	}
+	a.Input = ui.TextArea(a.Text).OnTextKey(func(k ui.TextKey) bool {
+		if a.Input.Composing() {
+			return false
+		}
+		if k.Key == ui.KeyEscape {
+			v.Editing = ""
+			v.Scene.Preview = nil
+			a.Editing.Set("")
+			a.Canvas.Focus()
+			a.Refresh(nil)
+			return true
+		}
+		if k.Key == ui.KeyTab && k.Mods == 0 {
+			start, end := a.Input.TextSelection()
+			a.Refresh(v.ContinueText(context.Background(), a.Text.Peek(), max(start, end)))
+			return true
+		}
+		if k.Key == ui.KeyEnter && k.Mods == 0 {
+			finish()
+			return true
+		}
+		return false
+	})
+	a.Input.Label("编辑对象文字").FocusRing(false).Style(s.Position(s.Absolute), s.MinWidth(0), s.MinHeight(0), s.BorderWidth(0), s.Radius(0), s.Background(bg), s.Focused(s.BorderWidth(0), s.Background(bg)), s.FontSize(max(1, min(512, font))), s.LineHeight(1.35), s.Dynamic(func() s.Attr {
+		r := box.Get()
+		at := v.Camera.Screen(g.Point{X: r[0], Y: r[1]})
+		width, height := float32(r[2])*z, float32(r[3])*z
+		padding := min(14*z, max(0, (height-1.35*font)/2))
+		return s.Of(s.Left(float32(at.X)), s.Top(float32(at.Y)), s.Width(width), s.Height(height), s.Padding(padding, 12*z))
+	})).OnFocus(func(focus bool) {
+		if !focus && a.Editing.Peek() == id && v.Editing == id {
+			a.Refresh(a.Finish())
+		}
+	})
+	a.Input.Focus()
+	end := utf8.RuneCountInString(a.Text.Peek())
+	start := 0
+	if v.EditAtEnd {
+		start = end
+	}
+	a.Input.SetTextSelection(start, end)
 }
 func (a *Stage) pointer(ev ui.PointerEvent) {
 	p := g.Point{X: float64(ev.X), Y: float64(ev.Y)}
 	v := a.View
 	var err error
+	if v.Gesture != nil && (ev.Kind == ui.PointerMove || ev.Kind == ui.PointerRelease) {
+		v.Gesture.Mod = ev.Mods&(ui.Ctrl|ui.Super) != 0
+		v.Gesture.Shift = ev.Mods&ui.Shift != 0
+	}
 	switch ev.Kind {
 	case ui.PointerPress:
 		if a.Focus != nil {
@@ -125,7 +188,7 @@ func (a *Stage) pointer(ev ui.PointerEvent) {
 		}
 		if err = a.Finish(); err == nil {
 			a.Canvas.Focus()
-			err = v.Press(context.Background(), p, int(ev.Button), int(ev.Clicks), ev.Mods&(ui.Ctrl|ui.Shift|ui.Super) != 0)
+			err = v.PressModified(context.Background(), p, int(ev.Button), int(ev.Clicks), ev.Mods&(ui.Ctrl|ui.Super) != 0, ev.Mods&ui.Shift != 0)
 		}
 	case ui.PointerMove:
 		v.Move(p)
@@ -146,7 +209,14 @@ func (a *Stage) pointer(ev ui.PointerEvent) {
 }
 func (a *Stage) scroll(ev ui.ScrollEvent) bool {
 	v := a.View
-	if v.Editing != "" || v.Gesture != nil {
+	if v.Editing != "" {
+		if err := a.Finish(); err != nil {
+			a.Error(err)
+			return true
+		}
+		a.Canvas.Focus()
+	}
+	if v.Gesture != nil {
 		return true
 	}
 	dx, dy := ev.Distance()
@@ -212,7 +282,7 @@ func keyName(ev ui.KeyEvent) string {
 	return key
 }
 func (a *Stage) key(ev ui.KeyEvent, down bool) bool {
-	if a.Editing.Peek() {
+	if a.Editing.Peek() != "" {
 		return false
 	}
 	if ev.Repeat {

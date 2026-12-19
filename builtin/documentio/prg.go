@@ -28,6 +28,39 @@ const order = "graph/order.json"
 
 type PRG struct{}
 
+func ReadManifest(ctx context.Context, src io.ReaderAt, size int64) (g.Props, error) {
+	z, err := zip.NewReader(src, size)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range z.File {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if f.Name != manifest {
+			continue
+		}
+		reader, err := f.Open()
+		if err != nil {
+			return nil, err
+		}
+		defer reader.Close()
+		data, err := io.ReadAll(io.LimitReader(reader, (2<<20)+1))
+		if err != nil {
+			return nil, err
+		}
+		if len(data) > 2<<20 {
+			return nil, fmt.Errorf("清单过大")
+		}
+		var meta g.Props
+		if err := json.Unmarshal(data, &meta); err != nil {
+			return nil, err
+		}
+		return meta, nil
+	}
+	return nil, fmt.Errorf("缺少 PRG 清单")
+}
+
 func valid(name string) bool {
 	return name != "." && fs.ValidPath(name) && !strings.ContainsAny(name, "\\:\x00")
 }

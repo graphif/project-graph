@@ -44,7 +44,7 @@ func color(raw string, fallback s.Color) s.Color {
 	}
 	return fallback
 }
-func (d *painter) paint(p *ui.Painter, b ui.Rect) {
+func (d *painter) background(p *ui.Painter, b ui.Rect) {
 	v := d.stage.View
 	d.brush = p
 	d.area = b
@@ -77,15 +77,33 @@ func (d *painter) paint(p *ui.Painter, b ui.Rect) {
 			}
 		}
 	}
+}
+func (d *painter) paint(p *ui.Painter, b ui.Rect) {
+	d.background(p, b)
+	v := d.stage.View
 	area := v.Camera.Visible()
 	if d.stage.cache.recording {
 		area = area.Expand(d.stage.cache.margin / v.Camera.Zoom())
 	}
 	f := r.Frame{Scene: &v.Scene, Canvas: d, Area: area, Scale: v.Camera.Zoom() * float64(d.stage.cache.dpi), Selection: v.Selection, Editing: v.Editing}
+	if v.Guide != nil {
+		f.Overrides = v.Guide.Objects
+	}
 	v.Pipeline.Draw(&f)
 	d.flush()
 	d.stage.Stats = f.Stats
-	if gest := v.Gesture; gest != nil && gest.Dragging && !gest.Pan {
+	if guide := v.Guide; guide != nil {
+		ink := s.Palette.Accent
+		if guide.Danger {
+			ink = s.Palette.Danger
+		}
+		d.line(guide.Points, 2, ink, false)
+		d.flush()
+		for _, pt := range guide.Points {
+			x, y := d.pos(pt)
+			p.Fill(ui.Rect{X: x - 4, Y: y - 4, W: 8, H: 8}, ink, 4)
+		}
+	} else if gest := v.Gesture; gest != nil && gest.Dragging && !gest.Pan {
 		if gest.Button == 0 && gest.Hit == "" {
 			area := d.rect(g.Between(gest.World, v.Camera.World(gest.At)))
 			p.Fill(area, s.Palette.Accent.Alpha(.09), 2)
@@ -109,7 +127,26 @@ func (d *painter) paint(p *ui.Painter, b ui.Rect) {
 		d.line(v.Stroke, 5*d.zoom, s.Palette.Text, false)
 		d.flush()
 	}
+	d.drawHandles()
 	d.brush = nil
+}
+func (d *painter) drawHandles() {
+	v := d.stage.View
+	if len(v.Selection) != 1 || v.ReadOnly || v.Editing != "" || v.Guide != nil {
+		return
+	}
+	for id := range v.Selection {
+		ends, ok := v.EndHandles(id)
+		if !ok {
+			return
+		}
+		for _, end := range ends {
+			x, y := d.pos(end)
+			box := ui.Rect{X: x - 5, Y: y - 5, W: 10, H: 10}
+			d.brush.Fill(box, s.Palette.Background, 5)
+			d.brush.Border(box, s.Palette.Accent, 2, 5)
+		}
+	}
 }
 func (d *painter) Cluster(center r.Point, count int) {
 	x, y := d.pos(center)
@@ -201,9 +238,17 @@ func (d *painter) Draw(it r.Item) {
 	stroke := color(shape.Stroke, s.Palette.TextMuted)
 	if it.Selected {
 		stroke = s.Palette.Accent
-		fill = fill.Mix(s.Palette.Accent, .16)
+		fill = p.Theme().Resolve(fill).Mix(p.Theme().Resolve(s.Palette.Accent), .12)
 	}
 	width := max(.8, float32(shape.Width)*z)
+	if guide := d.stage.View.Guide; guide != nil && guide.Highlight[o.ID] {
+		stroke = s.Palette.Accent
+		if guide.Danger {
+			stroke = s.Palette.Danger
+		}
+		fill = p.Theme().Resolve(fill).Mix(p.Theme().Resolve(stroke), .22)
+		width = max(3, width)
+	}
 	if len(it.Path) > 0 {
 		d.edge(it.Path, width, stroke, shape)
 		if shape.Text == "" {
@@ -231,7 +276,7 @@ func (d *painter) Draw(it r.Item) {
 		}
 		container := d.stage.View.Catalog.Types.Can(o, e.Container)
 		if container {
-			fill = fill.Mix(s.Palette.Accent, .08)
+			fill = p.Theme().Resolve(fill).Mix(p.Theme().Resolve(s.Palette.Accent), .08)
 			radius *= .5
 		}
 		p.Fill(box, fill, radius)
@@ -243,7 +288,7 @@ func (d *painter) Draw(it r.Item) {
 		if shape.Image != "" && d.picture(shape.Image, box) {
 			shape.Text = ""
 		}
-		if it.Selected && !d.stage.View.ReadOnly && d.stage.View.Catalog.Types.Can(o, e.Resizable) {
+		if it.Selected && d.stage.View.Editing == "" && !d.stage.View.ReadOnly && d.stage.View.Catalog.Types.Can(o, e.Resizable) {
 			p.Fill(ui.Rect{X: box.X + box.W - 4, Y: box.Y + box.H - 4, W: 8, H: 8}, s.Palette.Accent, 2)
 		}
 		if container {

@@ -44,7 +44,7 @@ func (w *Window) OpenMedia(title, key string, data []byte) error {
 	return nil
 }
 func (w *Window) mediaDialog(v *mediaView, panel ui.Element) {
-	panel.Label("媒体预览").Style(s.Width(640))
+	panel.Label("媒体预览").Style(s.Width(640), s.MaxWidth(640), s.MaxHeight(s.Percent(94)), panelMotion)
 	heading("play", v.title)
 	if v.image != nil {
 		if v.image.bitmap != nil {
@@ -84,6 +84,6 @@ func (w *Window) mediaDialog(v *mediaView, panel ui.Element) {
 			})
 		}
 		ui.Spacer()
-		m.Button("关闭", "close", false, func() { w.media.Set(nil) })
+		ui.PrimaryButton("关闭").OnClick(func() { w.media.Set(nil) })
 	})
 }

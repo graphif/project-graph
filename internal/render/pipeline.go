@@ -137,6 +137,7 @@ type Canvas interface {
 	Cluster(Point, int)
 }
 type Frame struct {
+	Overrides map[string]Object
 	Scene     *Scene
 	Canvas    Canvas
 	Area      Rect
@@ -245,6 +246,10 @@ func (f *Frame) Objects(edges bool, filter func(Object) bool) {
 	}
 	for _, e := range r.visible {
 		o := e.Object
+		preview, overridden := f.Overrides[o.ID]
+		if overridden {
+			o = preview
+		}
 		if filter != nil && !filter(o) {
 			continue
 		}
@@ -279,11 +284,15 @@ func (f *Frame) Objects(edges bool, filter func(Object) bool) {
 			}
 			continue
 		}
-		rebuild := !hit || old.item != e || old.level != level || edges && old.paths == nil && len(f.Scene.Preview) == 0
+		rebuild := overridden || !hit || old.item != e || old.level != level || edges && old.paths == nil && len(f.Scene.Preview) == 0
 		if rebuild {
 			old = cacheEntry{item: e, level: level}
 			if info.renderer != nil && o.Version == info.version {
-				old.shape = info.renderer(e.Object, level)
+				data := e.Object
+				if overridden {
+					data = preview
+				}
+				old.shape = info.renderer(data, level)
 			} else {
 				old.shape = Shape{Text: string(o.Type), Color: "#fff1cf", Stroke: "#a36724", Width: 2, Radius: 8, FontSize: 16}
 			}
@@ -293,7 +302,9 @@ func (f *Frame) Objects(edges bool, filter func(Object) bool) {
 					old.paths[i] = f.Scene.Route(o, i+1, r.router, level, nil)
 				}
 			}
-			r.cached[o.ID] = old
+			if !overridden {
+				r.cached[o.ID] = old
+			}
 		}
 		item := Item{Object: o, Level: level, Shape: old.shape, Selected: selected}
 		if edges {

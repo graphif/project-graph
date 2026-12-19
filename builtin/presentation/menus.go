@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/graphif/project-graph/internal/base"
+	e "github.com/graphif/project-graph/internal/editor"
 	p "github.com/graphif/project-graph/internal/platform"
 	w "github.com/graphif/project-graph/internal/workbench"
 	m "github.com/graphif/project-graph/internal/workbench/menus"
@@ -55,6 +56,18 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 	win.Setup.Popup = "prg:menu.context"
 	win.Setup.Pie = "prg:menu.pie"
 	win.Setup.TabMenu = "prg:menu.tab"
+	win.Setup.ToolbarMenus = map[p.ID]p.ID{"prg:file.open": "prg:menu.open", "prg:file.save": "prg:menu.save"}
+	for id, binding := range map[p.ID]e.Binding{
+		"prg:gesture.open-content": {Gesture: "primary.double.object", When: func(s *p.Scope) bool { return s.Can("prg:openable") }, Action: p.Action{Command: "prg:workbench.open-content"}},
+		"prg:gesture.inspect":      {Gesture: "primary.double.modified", When: func(s *p.Scope) bool { return s.Lookup("prg:selection.nodes") == 1 }, Action: p.Action{Command: "prg:workbench.properties"}},
+	} {
+		stop, err := catalog.Gestures.Register("prg", id, binding)
+		if err != nil {
+			group.Close()
+			return nil, err
+		}
+		group.Add(stop)
+	}
 	for _, item := range []struct {
 		id               p.ID
 		title, icon, key string
@@ -62,7 +75,7 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 	}{
 		{"prg:file.new", "新建工程", "plus", "mod+n", func(p.Args) error { return win.New(context.Background()) }},
 		{"prg:file.close", "关闭标签页", "close", "mod+w", func(p.Args) error { win.CloseTab(win.Current); return nil }},
-		{"prg:file.open", "打开工程", "open", "mod+o", func(a p.Args) error {
+		{"prg:file.open", "从本地打开", "open", "mod+o", func(a p.Args) error {
 			var u base.URI
 			if a["uri"] != "" {
 				var err error
@@ -75,9 +88,11 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 			return nil
 		}},
 		{"prg:file.save", "保存", "save", "mod+s", func(p.Args) error { win.Save(win.Current, win.Current.Draft, base.URI{}, nil); return nil }},
-		{"prg:file.save-as", "另存为", "save-as", "mod+shift+s", func(p.Args) error { win.Save(win.Current, true, base.URI{}, nil); return nil }},
-		{"prg:file.export", "导出副本", "save-as", "", func(p.Args) error { win.Export(win.Current, base.URI{}, nil); return nil }},
-		{"prg:file.location", "打开或另存到 URI", "link", "", func(p.Args) error { win.Location(); return nil }},
+		{"prg:file.save-as", "保存到本地", "save-as", "mod+shift+s", func(p.Args) error { win.Save(win.Current, true, base.URI{}, nil); return nil }},
+		{"prg:file.export", "导出到本地", "save-as", "", func(p.Args) error { win.Export(win.Current, base.URI{}, nil); return nil }},
+		{"prg:file.location", "从远程打开", "server", "", func(p.Args) error { return win.PickRemote(w.RemoteOpen) }},
+		{"prg:file.save-to-location", "保存到远程", "server", "", func(p.Args) error { return win.PickRemote(w.RemoteSave) }},
+		{"prg:file.export-remote", "导出到远程", "server", "", func(p.Args) error { return win.PickRemote(w.RemoteExport) }},
 		{"prg:workbench.settings", "设置", "settings", "", func(p.Args) error { win.Settings(); return nil }},
 		{"prg:workbench.create", "选择创建类型", "plus", "", func(p.Args) error { return win.ChooseObject("prg:object.create") }},
 		{"prg:workbench.properties", "对象属性", "pencil", "alt+enter", func(p.Args) error { return win.Inspect("prg:graph.property") }},
@@ -176,7 +191,7 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 	stop, err = menus.Providers.Register("prg", "prg:recent", func(ctx context.Context, in p.Invocation) ([]m.Entry, error) {
 		var out []m.Entry
 		for i, u := range win.Documents.Recent() {
-			out = append(out, m.Entry{ID: p.ID(fmt.Sprintf("prg:recent.%d", i)), Title: u.String(), Icon: "clock", Action: p.Action{Command: "prg:file.open", Args: p.Args{"uri": u.String()}}})
+			out = append(out, m.Entry{ID: p.ID(fmt.Sprintf("prg:recent.%d", i)), Title: win.FileTitle(u), Icon: "clock", Action: p.Action{Command: "prg:file.open", Args: p.Args{"uri": u.String()}}})
 		}
 		return out, nil
 	})
@@ -191,7 +206,7 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		title, icon string
 		items       []p.ID
 	}{
-		{"prg:menu.file", "文件", "file", []p.ID{"prg:file.new", "prg:file.open", "prg:file.save", "prg:file.save-as", "prg:file.export", "prg:file.location", "prg:recent"}},
+		{"prg:menu.file", "文件", "file", []p.ID{"prg:file.new", "prg:file.open", "prg:file.location", "prg:file.save", "prg:file.save-as", "prg:file.save-to-location", "prg:file.export", "prg:file.export-remote", "prg:recent"}},
 		{"prg:menu.edit", "编辑", "pencil", []p.ID{"prg:editor.undo", "prg:editor.redo", "prg:editor.copy", "prg:editor.paste", "prg:editor.select-all", "prg:graph.node.edit", "prg:workbench.properties", "prg:graph.toggle-lock", "prg:editor.delete-selection", "prg:workbench.search"}},
 		{"prg:menu.graph", "图形", "layers", []p.ID{"prg:workbench.create", "prg:object.create", "prg:relation.create", "prg:layout.align-bottom", "prg:tree.layout-down", "prg:text.toggle-width", "prg:graph.edge.reverse", "prg:section.group", "prg:section.ungroup", "prg:section.collapse", "prg:red", "prg:blue"}},
 		{"prg:menu.view", "视图", "window", []p.ID{"prg:workbench.commands", "prg:camera.fit-selection", "prg:camera.reset", "prg:workbench.pen", "prg:workbench.split", "prg:workbench.new-window", "prg:workbench.settings"}},
@@ -211,7 +226,9 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		bar = append(bar, def.id)
 	}
 	for id, menu := range map[p.ID]m.Definition{
-		win.Setup.TabMenu: {Surface: m.Popup, Items: []p.ID{"prg:file.save", "prg:file.save-as", "prg:file.export", "prg:workbench.split", "prg:file.close"}},
+		"prg:menu.open":   {Title: "打开方式", Surface: m.Popup, Items: []p.ID{"prg:file.open", "prg:file.location", "prg:recent"}},
+		"prg:menu.save":   {Title: "保存方式", Surface: m.Popup, Items: []p.ID{"prg:file.save-as", "prg:file.save-to-location", "prg:file.export", "prg:file.export-remote"}},
+		win.Setup.TabMenu: {Surface: m.Popup, Items: []p.ID{"prg:file.save", "prg:file.save-as", "prg:file.save-to-location", "prg:file.export", "prg:file.export-remote", "prg:workbench.split", "prg:file.close"}},
 		win.Setup.Bar:     {Surface: m.Bar, Items: bar},
 		win.Setup.Popup:   {Surface: m.Popup, Items: []p.ID{"prg:object.create", "prg:workbench.open-content", "prg:graph.node.edit", "prg:workbench.properties", "prg:graph.toggle-lock", "prg:editor.copy", "prg:editor.paste", "prg:layout.align-bottom", "prg:tree.layout-down", "prg:menu.graph", "prg:editor.delete-selection", "prg:camera.fit-selection"}},
 		win.Setup.Pie:     {Surface: m.Pie, Radius: 146, Items: []p.ID{"prg:object.create", "prg:red", "prg:graph.node.edit", "prg:blue", "prg:layout.align-bottom", "prg:editor.delete-selection", "prg:editor.undo", "prg:camera.fit-selection"}},

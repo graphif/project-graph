@@ -18,7 +18,7 @@ func registerQuick(win *w.Window, group *p.Group) error {
 		find                func(string) []w.Result
 	}{
 		{"prg:quick.file", "", "最近文件与草稿", "file", win.FileResults},
-		{"prg:quick.command", ">", "命令", "commands", win.CommandResults},
+		{"prg:quick.command", ">", "命令", "commands", nil},
 		{"prg:quick.object", "@", "节点", "search", func(s string) []w.Result { return win.ObjectResults(s, false) }},
 		{"prg:quick.tag", "#", "标签", "search", func(s string) []w.Result { return win.ObjectResults(s, true) }},
 		{"prg:quick.position", ":", "世界坐标", "center", win.LocationResults},

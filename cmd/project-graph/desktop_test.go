@@ -6,10 +6,13 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/graphif/project-graph/builtin/filesystem"
 	"github.com/graphif/project-graph/internal/base"
 	e "github.com/graphif/project-graph/internal/editor"
 	"github.com/graphif/project-graph/internal/graph"
 	p "github.com/graphif/project-graph/internal/platform"
+	r "github.com/graphif/project-graph/internal/platform/resources"
+	"github.com/graphif/project-graph/internal/testserver"
 	w "github.com/graphif/project-graph/internal/workbench"
 )
 
@@ -70,6 +73,36 @@ func TestShareWindows(t *testing.T) {
 		t.Fatal("last window must own unsaved changes")
 	}
 	check(other.Save(t.Context()))
+}
+
+func TestNativeCommandPalette(t *testing.T) {
+	app, err := newDesktop(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	win, release, err := app.window()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	tt := ui.NewTester(win.Show, 940, 648)
+	defer tt.Close()
+	if err := tt.Click("命令面板"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("新建工程")
+	tt.Key(0, ui.KeyEnter)
+	tt.Advance(time.Second)
+	if len(win.Tabs) != 2 {
+		t.Fatal(tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: 320, Y: 235})
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyP)
+	tt.Type("切换分屏")
+	tt.Key(0, ui.KeyEnter)
+	if len(win.Current.Stages) != 2 {
+		t.Fatal(tt.Texts())
+	}
 }
 
 func TestQuickAccessProviders(t *testing.T) {
@@ -227,7 +260,18 @@ func TestHeldPieAndContext(t *testing.T) {
 	if !tt.HasExactText("对象属性") {
 		t.Fatal("popup", tt.Texts())
 	}
-	tt.ClickAt(ui.Point{X: box.X + 40, Y: box.Y + 40})
+	if _, ok := tt.AccessByRole(ui.RoleMenuItem, "对象属性"); !ok {
+		t.Fatal("missing MyGo menu item", tt.AccessAll())
+	}
+	if len(stage.View.Selection) != 1 {
+		t.Fatal("selection lost before outside press", tt.Texts())
+	}
+	outside := ui.Point{X: box.X + 40, Y: box.Y + 40}
+	tt.Press(outside, 0)
+	if stage.View.Gesture != nil || len(stage.View.Selection) != 1 {
+		t.Fatal("outside press leaked", stage.View.Gesture, tt.Texts())
+	}
+	tt.Release(outside)
 	if stage.View.Doc.Len() != 1 || tt.HasExactText("对象属性") || len(stage.View.Selection) != 1 {
 		t.Fatal("outside", tt.Texts())
 	}
@@ -253,6 +297,9 @@ func TestTabMenuAndCustomTrigger(t *testing.T) {
 	check(tt.RightClick(first.Title()))
 	if win.Current != first || !tt.HasExactText("关闭标签页") {
 		t.Fatal("tab menu", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleMenuItem, "关闭标签页"); !ok {
+		t.Fatal("missing MyGo tab menu item")
 	}
 	check(win.Switch(second))
 	tt.Frame()
@@ -280,6 +327,222 @@ func TestTabMenuAndCustomTrigger(t *testing.T) {
 	tt.KeyRelease(0, ui.KeyR)
 	if tt.HasExactText("创建节点") || st.View.Doc.Len() != 1 {
 		t.Fatal("custom release", tt.Texts())
+	}
+}
+
+func TestSavedRemoteSurvivesRestart(t *testing.T) {
+	dir := t.TempDir()
+	app, err := newDesktop(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, port, known := testserver.SFTP(t)
+	profile := filesystem.Connection{Title: "计划仓库", Scheme: "sftp", Host: host, Port: port, Username: "test", KnownHosts: known}
+	uri, err := app.saveConnection(t.Context(), profile, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.saveConnection(t.Context(), profile, ""); err == nil {
+		t.Fatal("duplicate location")
+	}
+	again, err := newDesktop(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := again.documents.Resources.Locations()
+	if len(saved) != 1 || saved[0].Title != profile.Title || saved[0].Root != uri {
+		t.Fatal(saved)
+	}
+	if _, err := again.documents.Resources.List(t.Context(), uri); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRemoteBrowser(t *testing.T) {
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	app, err := newDesktop(t.TempDir())
+	check(err)
+	host, port, known := testserver.SFTP(t)
+	c := filesystem.Connection{Scheme: "sftp", Host: host, Port: port, Username: "test", KnownHosts: known}
+	archive := c
+	archive.ReadOnly = true
+	remote := &filesystem.Remote{Connections: map[string]filesystem.Connection{"studio": c, "vault": archive}}
+	store := new(r.Service)
+	stop, err := remote.Register(store)
+	check(err)
+	defer stop()
+	stopLocal, err := filesystem.Register(store, t.TempDir())
+	check(err)
+	defer stopLocal()
+	app.documents.Resources = store
+	win, release, err := app.window()
+	check(err)
+	defer release()
+	tt := ui.NewTester(win.Show, 1100, 730)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	wait := func(done func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for !done() {
+			tt.Frame()
+			if time.Now().After(deadline) {
+				t.Fatal("pending browser action", tt.Texts())
+			}
+		}
+	}
+	initial := win.Current
+	win.Execute(p.Action{Command: "prg:object.create", Args: p.Args{"text": "远程读写"}})
+	check(tt.Click("保存方式"))
+	tt.Advance(time.Second)
+	check(tt.Click("保存到远程"))
+	tt.Frame()
+	wait(func() bool { return tt.HasText("文件夹为空") })
+	if !tt.HasExactText("studio") || !tt.HasExactText("vault") || tt.HasExactText("远程地址") {
+		t.Fatal(tt.Texts())
+	}
+	check(tt.Click("文件名输入"))
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("远程项目")
+	check(tt.Click("保存"))
+	wait(func() bool { return !initial.Draft })
+	if win.Current != initial || len(win.Tabs) != 1 || initial.Handle.Binding().URI.Path() != "/远程项目.prg" || initial.Handle.Document.Dirty() {
+		t.Fatal("remote save", initial.Handle.Binding())
+	}
+	check(win.New(t.Context()))
+	check(win.Close(initial, false))
+	check(tt.Click("打开方式"))
+	tt.Advance(time.Second)
+	check(tt.Click("从远程打开"))
+	tt.Frame()
+	wait(func() bool { return tt.HasExactText("远程项目.prg") })
+	check(tt.Click("vault"))
+	tt.Frame()
+	check(tt.Click("后退"))
+	tt.Frame()
+	check(tt.Click("前进"))
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyL)
+	if !tt.Focused("远程地址") || tt.TextInputState().Text != "sftp://vault/" {
+		t.Fatal("forward and edit", tt.TextInputState(), tt.Texts())
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("ssh://studio/")
+	tt.Key(0, ui.KeyEnter)
+	wait(func() bool { return tt.HasExactText("远程项目.prg") })
+	check(tt.Click("远程项目.prg"))
+	check(tt.Click("打开"))
+	wait(func() bool { return len(win.Tabs) == 2 })
+	if win.Current.Handle.Binding().URI.Authority() != "studio" || win.Current.Handle.Document.Len() != 1 {
+		t.Fatal("remote open", win.Current.Handle.Binding())
+	}
+}
+
+type folderSource struct{ filesystem.Memory }
+
+func (*folderSource) Capabilities(ctx context.Context, _ r.URI) (r.Caps, error) {
+	return r.Caps{r.Read: true, r.Write: true, r.Directory: true}, ctx.Err()
+}
+
+func TestRemoteFolderNavigation(t *testing.T) {
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	app, err := newDesktop(t.TempDir())
+	check(err)
+	uri := func(name string) r.URI {
+		u, err := base.NewURI("example", "office", name)
+		check(err)
+		return u
+	}
+	root, team, slow := uri("/"), uri("/工作组"), uri("/工作组/项目")
+	file := uri("/工作组/周报.prg")
+	started, canceled := make(chan struct{}), make(chan struct{})
+	store := app.documents.Resources
+	stop, err := store.Register("test", "test:folders", r.Registration{
+		Scheme: "example", Provider: new(folderSource),
+		Locations: func() []r.Location { return []r.Location{{Root: root, Title: "设计组"}} },
+		List: func(ctx context.Context, dir r.URI) ([]r.Info, error) {
+			switch dir {
+			case root:
+				return []r.Info{{Name: "工作组", URI: team, Directory: true}}, nil
+			case team:
+				return []r.Info{{Name: "周报.prg", URI: file, Size: 2048}, {Name: "项目", URI: slow, Directory: true}}, nil
+			case slow:
+				close(started)
+				<-ctx.Done()
+				close(canceled)
+				return nil, ctx.Err()
+			}
+			return nil, r.ErrMissing
+		},
+	})
+	check(err)
+	defer stop()
+	win, release, err := app.window()
+	check(err)
+	defer release()
+	tt := ui.NewTester(win.Show, 1024, 680)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	wait := func(done func() bool) {
+		t.Helper()
+		limit := time.Now().Add(5 * time.Second)
+		for !done() {
+			tt.Frame()
+			if time.Now().After(limit) {
+				t.Fatal(tt.Texts())
+			}
+		}
+		tt.Advance(time.Second)
+	}
+	win.Execute(p.Action{Command: "prg:file.save-to-location"})
+	wait(func() bool { return tt.HasExactText("工作组") })
+	check(tt.Click("工作组"))
+	check(tt.Click("保存"))
+	wait(func() bool { return tt.HasExactText("周报.prg") })
+	check(tt.Click("周报.prg"))
+	check(tt.Click("保存"))
+	wait(func() bool { return tt.HasText("该名称已存在") })
+	check(tt.Click("项目"))
+	check(tt.Click("保存"))
+	wait(func() bool {
+		select {
+		case <-started:
+			return true
+		default:
+			return false
+		}
+	})
+	check(tt.Click("工作组"))
+	wait(func() bool {
+		select {
+		case <-canceled:
+			return tt.HasExactText("周报.prg")
+		default:
+			return false
+		}
+	})
+	check(tt.Click("上一级"))
+	wait(func() bool { return tt.HasExactText("工作组") && !tt.HasExactText("周报.prg") })
+	check(tt.Click("后退"))
+	wait(func() bool { return tt.HasExactText("周报.prg") })
+	tt.Key(ui.Cmd, ui.KeyL)
+	if tt.TextInputState().Text != team.String() {
+		t.Fatal(tt.TextInputState())
+	}
+	tt.Key(0, ui.KeyEscape)
+	check(tt.Click("取消"))
+	if !win.Current.Draft || len(win.Tabs) != 1 {
+		t.Fatal("navigation changed binding")
 	}
 }
 

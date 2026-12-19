@@ -23,6 +23,7 @@ import (
 )
 
 type transfer struct {
+	list   func(string) ([]r.Info, error)
 	read   func(string) (io.ReadCloser, error)
 	put    func(string, io.Reader) error
 	rename func(string, string) error
@@ -30,6 +31,42 @@ type transfer struct {
 	close  func()
 }
 
+func sshAuth(c Connection, secret string) (ssh.AuthMethod, error) {
+	if c.IdentityFile == "" {
+		return ssh.Password(secret), nil
+	}
+	file, err := os.Open(c.IdentityFile)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > 1<<20 {
+		return nil, fmt.Errorf("请选择有效的 SSH 私钥文件")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, 1<<20))
+	defer clear(data)
+	if err != nil {
+		return nil, err
+	}
+	signer, err := ssh.ParsePrivateKey(data)
+	var missing *ssh.PassphraseMissingError
+	if errors.As(err, &missing) {
+		if secret == "" {
+			return nil, fmt.Errorf("请填写 SSH 密钥口令")
+		}
+		passphrase := []byte(secret)
+		defer clear(passphrase)
+		signer, err = ssh.ParsePrivateKeyWithPassphrase(data, passphrase)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("无法加载 SSH 身份文件: %w", err)
+	}
+	return ssh.PublicKeys(signer), nil
+}
 func (m *Remote) dial(ctx context.Context, c Connection) (*transfer, error) {
 	secret, err := m.Secret(c)
 	if err != nil {
@@ -40,6 +77,10 @@ func (m *Remote) dial(ctx context.Context, c Connection) (*transfer, error) {
 		if err != nil {
 			return nil, err
 		}
+		auth, err := sshAuth(c, secret)
+		if err != nil {
+			return nil, err
+		}
 		conn, err := (&net.Dialer{Timeout: 12 * time.Second}).DialContext(ctx, "tcp", c.address())
 		if err != nil {
 			return nil, err
@@ -47,7 +88,7 @@ func (m *Remote) dial(ctx context.Context, c Connection) (*transfer, error) {
 		stop := context.AfterFunc(ctx, func() { conn.Close() })
 		cleanup := func() { stop(); conn.Close() }
 		conn.SetDeadline(time.Now().Add(60 * time.Second))
-		sshConn, channels, requests, err := ssh.NewClientConn(conn, c.address(), &ssh.ClientConfig{User: c.Username, Auth: []ssh.AuthMethod{ssh.Password(secret)}, HostKeyCallback: verify})
+		sshConn, channels, requests, err := ssh.NewClientConn(conn, c.address(), &ssh.ClientConfig{User: c.Username, Auth: []ssh.AuthMethod{auth}, HostKeyCallback: verify})
 		if err != nil {
 			cleanup()
 			return nil, err
@@ -63,6 +104,20 @@ func (m *Remote) dial(ctx context.Context, c Connection) (*transfer, error) {
 			rename = files.PosixRename
 		}
 		return &transfer{
+			list: func(dir string) ([]r.Info, error) {
+				entries, err := files.ReadDir(dir)
+				if err != nil {
+					return nil, err
+				}
+				var items []r.Info
+				for _, entry := range entries {
+					if !entry.IsDir() && !entry.Mode().IsRegular() {
+						continue
+					}
+					items = append(items, r.Info{Name: entry.Name(), Directory: entry.IsDir(), Size: entry.Size(), Modified: entry.ModTime()})
+				}
+				return items, nil
+			},
 			read: func(name string) (io.ReadCloser, error) {
 				f, err := files.Open(name)
 				if os.IsNotExist(err) {
@@ -125,6 +180,20 @@ func (m *Remote) dial(ctx context.Context, c Connection) (*transfer, error) {
 		return nil, err
 	}
 	return &transfer{
+		list: func(dir string) ([]r.Info, error) {
+			entries, err := client.List(dir)
+			if err != nil {
+				return nil, err
+			}
+			var items []r.Info
+			for _, entry := range entries {
+				if entry.Type == ftp.EntryTypeLink {
+					continue
+				}
+				items = append(items, r.Info{Name: entry.Name, Directory: entry.Type == ftp.EntryTypeFolder, Size: int64(entry.Size), Modified: entry.Time})
+			}
+			return items, nil
+		},
 		read: func(name string) (io.ReadCloser, error) {
 			stream, err := client.Retr(name)
 			var status *textproto.Error
@@ -162,7 +231,7 @@ func (m *Remote) Open(ctx context.Context, u r.URI) (io.ReadCloser, r.Info, erro
 	}
 	info := r.Info{URI: u, Name: m.Name(u)}
 	if c.Scheme == "webdav" || c.Scheme == "webdavs" {
-		resp, err := m.request(ctx, c, name, nil, r.Options{})
+		resp, err := m.request(ctx, c, "GET", name, nil, r.Options{})
 		if err != nil {
 			return nil, info, err
 		}
@@ -222,7 +291,7 @@ func (m *Remote) Write(ctx context.Context, u r.URI, data io.Reader, opt r.Optio
 			opt.Expected = "*"
 		}
 		h := sha256.New()
-		resp, err := m.request(ctx, c, name, io.TeeReader(data, h), opt)
+		resp, err := m.request(ctx, c, "PUT", name, io.TeeReader(data, h), opt)
 		if err != nil {
 			return info, err
 		}

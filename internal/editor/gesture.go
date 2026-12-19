@@ -9,6 +9,7 @@ import (
 
 	g "github.com/graphif/project-graph/internal/graph"
 	p "github.com/graphif/project-graph/internal/platform"
+	r "github.com/graphif/project-graph/internal/render"
 )
 
 type Gesture struct {
@@ -17,6 +18,10 @@ type Gesture struct {
 	Hit, Parent                        string
 	Sources, Selection                 []string
 	Dragging, Pan, Resize, Extend      bool
+	Mod, Shift                         bool
+	DragTool                           ID
+	Handle                             int
+	Failure                            error
 	Original                           map[string]Rect
 	Revision, Types, Presets, Bindings uint64
 }
@@ -71,6 +76,18 @@ func (v *View) hit(screen Point) (string, string) {
 	router, _ := v.Catalog.Render.Routers.Get(v.Pipeline.Config.Router)
 	return v.Scene.Hit(v.Camera.World(screen), 5/v.Camera.Zoom(), router)
 }
+func (v *View) EndHandles(id string) ([2]Point, bool) {
+	item := v.Scene.Edges.Get(id)
+	if item == nil || len(item.Object.Ends) != 2 || !v.Catalog.Types.Can(item.Object, Reconnectable) {
+		return [2]Point{}, false
+	}
+	router, _ := v.Catalog.Render.Routers.Get(v.Pipeline.Config.Router)
+	path := v.Scene.Route(item.Object, 1, router, r.Full, nil)
+	if len(path) < 2 {
+		return [2]Point{}, false
+	}
+	return [2]Point{path[0], path[len(path)-1]}, true
+}
 func (v *View) sources(ids []string) []string {
 	var out []string
 	for _, id := range ids {
@@ -81,6 +98,10 @@ func (v *View) sources(ids []string) []string {
 	return out
 }
 func (v *View) Press(ctx context.Context, at Point, button, clicks int, extend bool) error {
+	return v.PressModified(ctx, at, button, clicks, false, extend)
+}
+func (v *View) PressModified(ctx context.Context, at Point, button, clicks int, mod, shift bool) error {
+	extend := mod || shift
 	v.Update()
 	v.Cursor = at
 	v.Camera.Stop()
@@ -109,13 +130,21 @@ func (v *View) Press(ctx context.Context, at Point, button, clicks int, extend b
 	}
 	if button == 0 && clicks == 2 && !pan {
 		v.Gesture = nil
-		if v.ReadOnly {
-			return nil
-		}
 		if id != "" {
-			if v.Catalog.Types.Can(v.Scene.Get(id).Object, Editable) {
+			v.Select(id)
+			name := "primary.double.object"
+			if mod {
+				name = "primary.double.modified"
+			}
+			if binding, ok := v.Resolve(name); ok {
+				return v.Execute(ctx, "gesture", binding.Action)
+			}
+			if !v.ReadOnly && v.Catalog.Types.Can(v.Scene.Get(id).Object, Editable) {
 				return v.BeginEdit(id)
 			}
+			return nil
+		}
+		if v.ReadOnly {
 			return nil
 		}
 		name := "primary.double.empty"
@@ -127,8 +156,19 @@ func (v *View) Press(ctx context.Context, at Point, button, clicks int, extend b
 	}
 	gest := &Gesture{Button: button, Start: at, At: at, World: world, Origin: v.Camera.Center, Hit: id, Parent: parent, Pan: pan, Extend: extend, Selection: v.Selected(), Revision: v.Scene.Revision(), Types: v.Catalog.Types.Version(), Presets: v.Catalog.Presets.Version(), Bindings: v.Catalog.Gestures.Version()}
 	v.Gesture = gest
+	gest.Mod, gest.Shift = mod, shift
 	if pan {
 		return nil
+	}
+	if !v.ReadOnly {
+		for _, key := range v.Catalog.Tools.IDs() {
+			tool, ok := v.Catalog.Tools.Get(key)
+			if ok && tool.MatchDrag != nil && tool.MatchDrag(v, gest) {
+				gest.DragTool = key
+				v.toolVersion = v.Catalog.Tools.Version()
+				break
+			}
+		}
 	}
 	if button == 1 {
 		if v.Selection[id] {
@@ -138,7 +178,7 @@ func (v *View) Press(ctx context.Context, at Point, button, clicks int, extend b
 		}
 		return nil
 	}
-	if len(v.Selection) == 1 && !v.ReadOnly {
+	if len(v.Selection) == 1 && !v.ReadOnly && gest.DragTool == "" {
 		e := v.Scene.Get(gest.Selection[0])
 		r := e.Bounds
 		if v.Catalog.Types.Can(e.Object, Resizable) && v.Camera.Screen(Point{X: r[0] + r[2], Y: r[1] + r[3]}).Sub(at).Length() < 9 {
@@ -148,13 +188,18 @@ func (v *View) Press(ctx context.Context, at Point, button, clicks int, extend b
 			return nil
 		}
 	}
+	id = gest.Hit
 	if id == "" {
 		if !extend {
 			v.Select()
 		}
 		return nil
 	}
-	if extend {
+	if gest.DragTool != "" && (mod || gest.Handle != 0) {
+		if !v.Selection[id] {
+			v.Select(id)
+		}
+	} else if extend {
 		if v.Selection[id] {
 			delete(v.Selection, id)
 		} else if v.Catalog.Types.Can(v.Scene.Get(id).Object, Selectable) {
@@ -190,6 +235,9 @@ func (v *View) Press(ctx context.Context, at Point, button, clicks int, extend b
 }
 func (v *View) Move(at Point) {
 	v.Cursor = at
+	if v.Gesture != nil {
+		v.Gesture.At = at
+	}
 	if v.Active != nil {
 		if v.toolVersion != v.Catalog.Tools.Version() {
 			v.Cancel()
@@ -208,6 +256,21 @@ func (v *View) Move(at Point) {
 		return
 	}
 	gest.Dragging = true
+	if gest.DragTool != "" {
+		tool, ok := v.Catalog.Tools.Get(gest.DragTool)
+		if !ok || v.ReadOnly || v.toolVersion != v.Catalog.Tools.Version() {
+			v.Cancel()
+			return
+		}
+		active, err := tool.Begin(v, gest.World)
+		if err != nil {
+			gest.Failure = err
+			return
+		}
+		v.Active = active
+		active.Move(v.Camera.World(at))
+		return
+	}
 	delta = delta.Mul(1 / v.Camera.Zoom())
 	if gest.Pan {
 		v.Camera.Center = gest.Origin.Sub(delta)
@@ -283,12 +346,24 @@ func (v *View) Create(ctx context.Context, plan *Plan) error {
 	return v.Run(ctx, in, plan.Action)
 }
 func (v *View) Release(ctx context.Context, at Point) (bool, error) {
+	if v.Active == nil && v.Gesture != nil {
+		v.Move(at)
+	}
 	if v.Active != nil {
 		active := v.Active
 		v.Active = nil
+		defer func() { v.Gesture = nil; v.Guide = nil; v.Scene.Preview = nil }()
 		if v.toolVersion != v.Catalog.Tools.Version() {
 			active.Cancel()
 			return false, fmt.Errorf("工具已改变")
+		}
+		if ctx.Err() != nil {
+			active.Cancel()
+			return false, ctx.Err()
+		}
+		if v.Gesture != nil && (v.Gesture.Types != v.Catalog.Types.Version() || v.Gesture.Revision != v.Doc.Revision()) {
+			active.Cancel()
+			return false, fmt.Errorf("拖动期间对象已改变")
 		}
 		if v.ReadOnly {
 			active.Cancel()
@@ -303,7 +378,9 @@ func (v *View) Release(ctx context.Context, at Point) (bool, error) {
 		return false, nil
 	}
 	defer func() { v.Gesture = nil; v.Scene.Preview = nil; v.Update() }()
-	v.Move(at)
+	if gest.Failure != nil {
+		return false, gest.Failure
+	}
 	if gest.Pan {
 		return false, nil
 	}

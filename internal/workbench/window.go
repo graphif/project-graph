@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/command"
 	"github.com/graphif/project-graph/internal/base"
 	e "github.com/graphif/project-graph/internal/editor"
 	"github.com/graphif/project-graph/internal/extension"
@@ -24,44 +25,70 @@ import (
 type Setup struct {
 	Bar, Popup, Pie, TabMenu p.ID
 	Toolbar                  []p.Action
+	ToolbarMenus             map[p.ID]p.ID
 	LocalURI                 func(string) (base.URI, error)
 	NewWindow                func()
+	NewRemote                func(*mygo.Window, ui.Element, func(base.URI), func())
 	Persist                  func(Options) error
 	Example                  fs.FS
 	Package                  func(string) (fs.FS, func() error, error)
 }
 type Window struct {
 	*Workspace
-	Setup                       Setup
-	Native                      *mygo.Window
-	Context                     *ui.Context
-	current                     *ui.Signal[*Tab]
-	list                        *ui.Signal[int]
-	split                       *ui.Signal[bool]
-	message, status             *ui.Signal[string]
-	palette, settings, location *ui.Signal[bool]
-	query                       *ui.Signal[string]
-	overlay                     m.Overlay
-	closing                     *ui.Signal[*Tab]
-	creating                    *ui.Signal[*creation]
-	inspector                   *ui.Signal[*inspection]
-	media                       *ui.Signal[*mediaView]
-	timer                       *time.Timer
-	quitting                    bool
-	barState                    string
-	Host                        *extension.Host
-	QuickProviders              p.Registry[QuickProvider]
-	extensions                  *ui.Signal[bool]
-	loaded                      *ui.Signal[int]
-	manager                     *extension.Manager
-	detach                      p.Release
+	Setup           Setup
+	Native          *mygo.Window
+	Context         *ui.Context
+	current         *ui.Signal[*Tab]
+	tabs            *ui.Signal[[]*Tab]
+	activeTab       *ui.Signal[int]
+	commands        *command.State
+	commandMode     bool
+	quickActions    map[string]func()
+	list            *ui.Signal[int]
+	split           *ui.Signal[bool]
+	message, status *ui.Signal[string]
+	settings        *ui.Signal[bool]
+	remote          *ui.Signal[*remotePicker]
+	draftResults    *ui.Signal[[]Result]
+	overlay         m.Overlay
+	popup           *ui.Signal[bool]
+	popupAt         *ui.Signal[ui.Point]
+	popupInput      p.Invocation
+	closing         *ui.Signal[*Tab]
+	creating        *ui.Signal[*creation]
+	inspector       *ui.Signal[*inspection]
+	media           *ui.Signal[*mediaView]
+	timer           *time.Timer
+	jobs            []*fileJob
+	jobVersion      *ui.Signal[int]
+	lifetime        context.Context
+	shutdown        context.CancelFunc
+	quitting        bool
+	barState        string
+	Host            *extension.Host
+	QuickProviders  p.Registry[QuickProvider]
+	extensions      *ui.Signal[bool]
+	loaded          *ui.Signal[int]
+	manager         *extension.Manager
+	detach          p.Release
 }
 
 func NewWindow(w *Workspace, setup Setup) *Window {
-	win := &Window{Workspace: w, Setup: setup, current: ui.NewSignal[*Tab](nil), list: ui.NewSignal(0), split: ui.NewSignal(false), message: ui.NewSignal(""), status: ui.NewSignal(""), palette: ui.NewSignal(false), settings: ui.NewSignal(false), location: ui.NewSignal(false), query: ui.NewSignal(""), closing: ui.NewSignal[*Tab](nil)}
+	win := &Window{Workspace: w, Setup: setup, current: ui.NewSignal[*Tab](nil), list: ui.NewSignal(0), split: ui.NewSignal(false), message: ui.NewSignal(""), status: ui.NewSignal(""), settings: ui.NewSignal(false), remote: ui.NewSignal[*remotePicker](nil), closing: ui.NewSignal[*Tab](nil)}
 	win.overlay = m.Overlay{Session: ui.NewSignal[*m.Session](nil), Hover: ui.NewSignal(-1), Confirm: win.confirm, Cancel: win.cancelMenu}
 	w.Report = win.report
 	win.extensions = ui.NewSignal(false)
+	win.popup = ui.NewSignal(false)
+	win.popupAt = ui.NewSignal(ui.Point{})
+	win.commands = command.NewState()
+	win.commands.Label = "命令面板"
+	win.commands.Placeholder = "查找命令…"
+	win.commands.EmptyText = "没有匹配的命令"
+	win.tabs = ui.NewSignalFunc([]*Tab(nil), slices.Equal)
+	win.activeTab = ui.NewSignal(0)
+	win.jobVersion = ui.NewSignal(0)
+	win.draftResults = ui.NewSignalFunc([]Result(nil), nil)
+	win.lifetime, win.shutdown = context.WithCancel(context.Background())
 	win.creating = ui.NewSignal[*creation](nil)
 	win.inspector = ui.NewSignal[*inspection](nil)
 	win.media = ui.NewSignal[*mediaView](nil)
@@ -89,7 +116,12 @@ func (w *Window) attach(stage *Stage) {
 		if hit != "" && !stage.View.Selection[hit] {
 			stage.View.Select(hit)
 		}
-		w.openMenu(w.Setup.Popup, at, "")
+		w.cancelMenu()
+		stage.View.Keys.Clear()
+		w.popupInput = stage.View.Invocation("menu")
+		e.From(w.popupInput).Plan = &e.Plan{At: stage.View.Camera.World(stage.View.Cursor)}
+		w.popupAt.Set(at)
+		w.popup.Set(true)
 	}
 	stage.Intercept = func(k string, down bool) bool {
 		session := w.overlay.Session.Peek()
@@ -132,6 +164,10 @@ func (w *Window) attach(stage *Stage) {
 }
 func (w *Window) refresh() {
 	t := w.Current
+	if !slices.Equal(w.tabs.Peek(), w.Tabs) {
+		w.tabs.Set(slices.Clone(w.Tabs))
+	}
+	w.activeTab.Set(max(0, slices.Index(w.Tabs, t)))
 	if t != w.current.Peek() {
 		w.cancelMenu()
 		w.current.Set(t)
@@ -181,7 +217,7 @@ func (w *Window) dispatch(stage *Stage, in p.Invocation, a p.Action) {
 		return
 	}
 	stage.Refresh(err)
-	if !stage.Editing.Peek() && !w.settings.Peek() && !w.palette.Peek() && !w.location.Peek() {
+	if stage.Editing.Peek() == "" && !w.settings.Peek() && !w.commands.Open.Peek() && w.remote.Peek() == nil {
 		stage.Canvas.Focus()
 	}
 }
@@ -192,6 +228,7 @@ func (w *Window) Execute(a p.Action) {
 	}
 }
 func (w *Window) cancelMenu() {
+	w.popup.Set(false)
 	if session := w.overlay.Session.Peek(); session != nil {
 		session.Closed = true
 		w.overlay.Session.Set(nil)
@@ -252,9 +289,16 @@ func (w *Window) confirm(i int) {
 		w.dispatch(st, session.Input, entry.Action)
 	}
 }
-func (w *Window) Quick(query string) { w.query.Set(query); w.palette.Set(true) }
-func (w *Window) Settings()          { w.settings.Set(true) }
-func (w *Window) Location()          { w.location.Set(true) }
+func (w *Window) Quick(query string) {
+	rest, commands := strings.CutPrefix(query, ">")
+	w.commandMode = commands
+	if commands {
+		query = strings.TrimSpace(rest)
+	}
+	w.commands.Query.Set(query)
+	w.commands.Open.Set(true)
+}
+func (w *Window) Settings() { w.settings.Set(true) }
 func (w *Window) CloseTab(t *Tab) {
 	err := w.Close(t, false)
 	if errors.Is(err, d.ErrDirty) {
@@ -301,6 +345,14 @@ func (w *Window) BindNative(win *mygo.Window) {
 }
 func (w *Window) Show() {
 	w.Context = ui.Current()
+	w.Context.SetMenuPresentation(ui.PopoverMenus)
+	vibrant := w.Context.Vibrancy()
+	w.Context.Root().Style(s.Dynamic(func() s.Attr {
+		if vibrant.Get() && !w.Context.Preferences().ReduceTransparency {
+			return s.Background(s.Transparent)
+		}
+		return s.Background(s.Palette.Background)
+	}))
 	for _, t := range w.Tabs {
 		if t.observe == nil {
 			t.observe = w.observe(t)
@@ -312,6 +364,7 @@ func (w *Window) Show() {
 	}
 	w.refresh()
 	ui.OnCleanup(func() {
+		w.shutdown()
 		if w.timer != nil {
 			w.timer.Stop()
 		}
@@ -323,45 +376,8 @@ func (w *Window) Show() {
 		}
 	})
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		ui.Row().Style(s.Height(44), s.Padding(5, 10), s.Gap(6), s.Align(s.Center), s.Background(s.Palette.Surface)).Children(func() {
-			ui.DynamicOn(w.list.Get, func(_ int) {
-				for _, tab := range w.Tabs {
-					ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
-						m.Button(tab.Title(), "file", false, func() { w.report(w.Switch(tab)) }).OnPointer(func(ev ui.PointerEvent) {
-							if ev.Kind != ui.PointerRelease || ev.Button != 1 || w.Setup.TabMenu == "" {
-								return
-							}
-							if err := w.Switch(tab); err != nil {
-								w.report(err)
-								return
-							}
-							w.openMenu(w.Setup.TabMenu, ev.Window, "")
-						})
-						m.Button("关闭 "+tab.Title(), "close", true, func() { w.CloseTab(tab) })
-					})
-				}
-			})
-			m.Button("新建工程", "plus", true, func() { w.report(w.New(context.Background())) })
-			ui.Spacer()
-			m.Button("命令面板", "search", false, func() { w.Quick("> ") })
-			m.Button("扩展", "extension", true, func() { w.extensions.Set(true) })
-			m.Button("设置", "settings", true, w.Settings)
-		})
-		ui.Divider()
-		ui.Row().Style(s.Padding(6, 12), s.Gap(6), s.Align(s.Center)).Children(func() {
-			for _, a := range w.Setup.Toolbar {
-				if cmd, ok := w.Editor.Commands.Get(a.Command); ok {
-					m.Button(cmd.Title, cmd.Icon, true, func() { w.Execute(a) })
-				}
-			}
-			ui.Spacer()
-			m.Button("分屏", "split", true, func() { w.report(w.Split(context.Background())) })
-			m.Button("新窗口", "window", true, func() {
-				if w.Setup.NewWindow != nil {
-					w.Setup.NewWindow()
-				}
-			})
-		})
+		w.documentTabs()
+		w.tools()
 		ui.Divider()
 		ui.DynamicOn(w.current.Get, func(t *Tab) {
 			if t == nil {
@@ -378,10 +394,16 @@ func (w *Window) Show() {
 		ui.Row().Style(s.Padding(6, 14), s.Gap(10), s.FontSize(12), s.TextColor(s.Palette.TextMuted)).Children(func() {
 			ui.Text(w.status)
 			ui.Spacer()
-			ui.Text("双击创建 · 右拖连线 · 按住 Q 打开饼盘")
+			ui.DynamicOn(w.jobVersion.Get, func(_ int) {
+				for _, job := range w.jobs {
+					m.Button("取消"+job.label, "close", false, job.cancel)
+				}
+			})
 		})
 	})
+	w.canvasMenu()
 	w.overlay.Show()
+	w.commandPalette()
 	w.dialogs()
 	ui.DialogFor(w.creating, w.presetDialog)
 	ui.DialogFor(w.inspector, w.propertyDialog)

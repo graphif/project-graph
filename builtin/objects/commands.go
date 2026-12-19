@@ -65,10 +65,17 @@ func commands(c *e.Catalog, group *p.Group) error {
 	}
 	register("prg:object.create", "创建节点", "plus", "", true, create)
 	register("prg:relation.create", "建立连接", "link", "", true, connect)
+	register("prg:tree.branch", "创建子节点", "tree", "prg:input.focus && prg:selection.count == 1 && hasCapability('prg:width-mode')", true, branch)
 	register("prg:graph.node.edit", "编辑文字", "pencil", "prg:selection.count == 1 && hasCapability('prg:editable') && !prg:document.read-only", false, func(_ context.Context, in p.Invocation, _ p.Args) error {
-		return e.From(in).View.BeginEdit(in.Selection[0])
+		v := e.From(in).View
+		if err := v.BeginEdit(in.Selection[0]); err != nil {
+			return err
+		}
+		v.EditAtEnd = in.Source == "keyboard" && v.Catalog.Types.Can(v.Scene.Get(v.Editing).Object, e.WidthMode)
+		return nil
 	})
 	register("prg:editor.delete-selection", "删除选中对象", "trash", "prg:selection.count > 0", true, remove)
+	register("prg:editor.cut-path", "切割经过的对象", "cut", "prg:interaction.active", true, cutPath)
 	register("prg:graph.toggle-lock", "锁定或解锁", "lock", "hasCapability('prg:lockable')", true, each("prg:lockable", func(o *g.Object, _ p.Args) error { return o.Properties.Put("locked", !o.Properties.Flag("locked")) }))
 	register("prg:editor.select-all", "全选", "select", "", false, func(_ context.Context, in p.Invocation, _ p.Args) error {
 		v := e.From(in).View
@@ -114,7 +121,12 @@ func commands(c *e.Catalog, group *p.Group) error {
 	register("prg:tree.direction-up", "向上创建分支", "up", "prg:keyboard-only && prg:selection.connectable > 0", false, func(_ context.Context, in p.Invocation, _ p.Args) error { e.From(in).View.Direction = "up"; return nil })
 	register("prg:tree.layout-down", "子树向下排列", "tree", "prg:selection.connectable > 0", true, tree)
 	register("prg:layout.align-bottom", "底对齐", "align", "prg:selection.alignable >= 2", true, align)
-	register("prg:edge.endpoint-down", "端点向下", "down", "prg:selection.adjustable-edges > 0", true, each(e.Adjustable, func(o *g.Object, args p.Args) error { o.Properties.Set("endpoint", "down"); return nil }))
+	register("prg:edge.endpoint-down", "端点向下", "down", "prg:selection.adjustable-edges > 0", true, each(e.Adjustable, func(o *g.Object, args p.Args) error {
+		delete(o.Properties, "sourcePort")
+		delete(o.Properties, "targetPort")
+		o.Properties.Set("endpoint", "down")
+		return nil
+	}))
 	register("prg:text.toggle-width", "切换自动宽度", "width", "prg:selection.width-mode > 0", true, each(e.WidthMode, func(o *g.Object, args p.Args) error {
 		if o.Properties.Number("width", 0) > 0 {
 			delete(o.Properties, "width")
@@ -132,6 +144,29 @@ func commands(c *e.Catalog, group *p.Group) error {
 	register("prg:graph.edge.reverse", "反转方向", "reverse", "prg:selection.edges > 0", true, each(e.Styleable, func(o *g.Object, args p.Args) error {
 		if len(o.Ends) == 2 {
 			slices.Reverse(o.Ends)
+			source, target := o.Properties["sourcePort"], o.Properties["targetPort"]
+			delete(o.Properties, "sourcePort")
+			delete(o.Properties, "targetPort")
+			if source != nil {
+				o.Properties["targetPort"] = source
+			}
+			if target != nil {
+				o.Properties["sourcePort"] = target
+			}
+			if controls := Controls(*o); len(controls) > 1 {
+				slices.Reverse(controls)
+				if err := o.Properties.Put("controls", controls); err != nil {
+					return err
+				}
+			}
+			if o.Properties["offset"] != nil {
+				if err := o.Properties.Put("offset", -o.Properties.Number("offset", 0)); err != nil {
+					return err
+				}
+			}
+			if o.Properties["textPosition"] != nil {
+				return o.Properties.Put("textPosition", 1-o.Properties.Number("textPosition", .5))
+			}
 		}
 		return nil
 	}))
@@ -268,6 +303,74 @@ func create(_ context.Context, in p.Invocation, args p.Args) error {
 	created(t, o.ID, edit)
 	return nil
 }
+func branch(ctx context.Context, in p.Invocation, args p.Args) error {
+	t := e.From(in)
+	v := t.View
+	if len(in.Selection) != 1 || in.Selection[0] != v.Editing {
+		return fmt.Errorf("编辑的节点已改变")
+	}
+	if err := v.ApplyText(t.Tx, args["before"]); err != nil {
+		return err
+	}
+	parent, _ := t.Tx.Get(v.Editing)
+	preset := g.ID(args["targetPreset"])
+	child, _, err := v.Instantiate(preset, g.Point{}, parent.Parent)
+	if err != nil {
+		return err
+	}
+	def, ok := v.Catalog.Types.Resolve(child.Type)
+	if !ok || def.TextKey == "" || !v.Catalog.Types.Can(child, e.Editable) || !v.Catalog.Types.Can(child, e.Connectable) {
+		return fmt.Errorf("请选择可编辑的子节点预设")
+	}
+	child.Properties.Set(def.TextKey, args["after"])
+	if def.Measure != nil {
+		child.Bounds = def.Measure(child)
+	}
+	center := parent.Bounds.Center()
+	dx := (parent.Bounds[2]+child.Bounds[2])/2 + 96
+	dy := (parent.Bounds[3]+child.Bounds[3])/2 + 72
+	switch v.Direction {
+	case "up":
+		center.Y -= dy
+	case "down":
+		center.Y += dy
+	case "left":
+		center.X -= dx
+	default:
+		center.X += dx
+	}
+	child.Bounds = child.Bounds.Move(center.Sub(child.Bounds.Center()))
+	for _, id := range t.Tx.Related(parent.ID) {
+		edge, _ := t.Tx.Get(id)
+		if len(edge.Ends) < 2 || edge.Ends[0] != parent.ID {
+			continue
+		}
+		for _, target := range edge.Ends[1:] {
+			sibling, ok := t.Tx.Get(target)
+			if !ok {
+				continue
+			}
+			if v.Direction == "down" || v.Direction == "up" {
+				child.Bounds[0] = max(child.Bounds[0], sibling.Bounds[0]+sibling.Bounds[2]+36)
+			} else {
+				child.Bounds[1] = max(child.Bounds[1], sibling.Bounds[1]+sibling.Bounds[3]+36)
+			}
+		}
+	}
+	if err := t.Tx.Insert(child); err != nil {
+		return err
+	}
+	t.Plan = &e.Plan{From: []string{parent.ID}, To: child.ID}
+	if err := connect(ctx, in, args); err != nil {
+		return err
+	}
+	t.After = append(t.After, func() {
+		v.BeginEdit(child.ID)
+		v.EditAtEnd = args["after"] != ""
+	})
+	return nil
+}
+
 func connect(_ context.Context, in p.Invocation, args p.Args) error {
 	t := e.From(in)
 	v := t.View
@@ -301,7 +404,6 @@ func connect(_ context.Context, in p.Invocation, args p.Args) error {
 	if !v.Catalog.Types.Can(target, e.Connectable) {
 		return fmt.Errorf("目标不可连接")
 	}
-	dest, _ := v.Catalog.Types.Resolve(target.Type)
 	preset := g.ID(args["preset"])
 	if preset == "" {
 		preset = "prg:create.line"
@@ -312,22 +414,8 @@ func connect(_ context.Context, in p.Invocation, args p.Args) error {
 		if !ok || !v.Catalog.Types.Can(o, e.Connectable) || o.ID == target.ID {
 			return fmt.Errorf("连接源不可用")
 		}
-		src, _ := v.Catalog.Types.Resolve(o.Type)
-		if src.Port != nil {
-			if _, ok := src.Port(o, target.Bounds.Center(), true); !ok {
-				return fmt.Errorf("无效输出端口")
-			}
-		}
-		if dest.Port != nil {
-			if _, ok := dest.Port(target, o.Bounds.Center(), false); !ok {
-				return fmt.Errorf("无效输入端口")
-			}
-		}
-		for _, rel := range t.Tx.Related(id) {
-			existing, _ := t.Tx.Get(rel)
-			if len(existing.Ends) > 1 && existing.Ends[0] == id && slices.Contains(existing.Ends[1:], target.ID) {
-				return fmt.Errorf("目标已连接")
-			}
+		if err := validateConnection(v.Catalog.Types, t.Tx, o, target, g.Object{}); err != nil {
+			return err
 		}
 		sources = append(sources, o)
 	}
@@ -365,29 +453,35 @@ func connect(_ context.Context, in p.Invocation, args p.Args) error {
 }
 func remove(_ context.Context, in p.Invocation, _ p.Args) error {
 	t := e.From(in)
-	for _, id := range in.Selection {
-		o, ok := t.Tx.Get(id)
+	if err := removeObjects(t.Tx, in.Selection); err != nil {
+		return err
+	}
+	t.After = append(t.After, func() { t.View.Select() })
+	return nil
+}
+func removeObjects(tx *g.Tx, ids []string) error {
+	for _, id := range ids {
+		o, ok := tx.Get(id)
 		if !ok {
 			continue
 		}
 		if o.Properties.Flag("locked") {
 			return fmt.Errorf("对象已锁定")
 		}
-		for _, other := range t.Tx.Related(id) {
-			item, _ := t.Tx.Get(other)
+		for _, other := range tx.Related(id) {
+			item, _ := tx.Get(other)
 			if item.Properties.Flag("locked") {
 				return fmt.Errorf("有关联对象已锁定")
 			}
 			if item.Parent == id {
 				item.Parent = o.Parent
-				t.Tx.Put(item)
+				tx.Put(item)
 			} else {
-				t.Tx.Delete(other)
+				tx.Delete(other)
 			}
 		}
-		t.Tx.Delete(id)
+		tx.Delete(id)
 	}
-	t.After = append(t.After, func() { t.View.Select() })
 	return nil
 }
 func align(ctx context.Context, in p.Invocation, args p.Args) error {

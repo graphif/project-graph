@@ -16,6 +16,9 @@ func Controls(o g.Object) []g.Point {
 }
 func edgeDirections(o g.Object, a, b g.Rect) (g.Point, g.Point) {
 	start, end := a.Center(), b.Center()
+	if o.Properties.String("sourcePort") != "" || o.Properties.String("targetPort") != "" {
+		return portDirection(o.Properties.String("sourcePort"), start, end), portDirection(o.Properties.String("targetPort"), end, start)
+	}
 	if o.Properties.String("endpoint") == "down" {
 		return start.Add(g.Point{Y: 1}), end.Add(g.Point{Y: 1})
 	}
@@ -25,6 +28,21 @@ func edgeDirections(o g.Object, a, b g.Rect) (g.Point, g.Point) {
 		}
 	}
 	return end, start
+}
+func portDirection(direction string, center, fallback g.Point) g.Point {
+	switch direction {
+	case "up":
+		center.Y--
+	case "down":
+		center.Y++
+	case "left":
+		center.X--
+	case "right":
+		center.X++
+	default:
+		return fallback
+	}
+	return center
 }
 func edgeEnvelope(o g.Object, box g.Rect) g.Rect {
 	switch o.Properties.String("route") {

@@ -15,16 +15,17 @@ import (
 )
 
 const (
-	Selectable  ID = "prg:selectable"
-	Movable     ID = "prg:movable"
-	Editable    ID = "prg:editable"
-	Connectable ID = "prg:connectable"
-	Containable ID = "prg:containable"
-	Container   ID = "prg:container"
-	Resizable   ID = "prg:resizable"
-	Styleable   ID = "prg:styleable"
-	WidthMode   ID = "prg:width-mode"
-	Adjustable  ID = "prg:adjustable-ends"
+	Selectable    ID = "prg:selectable"
+	Movable       ID = "prg:movable"
+	Editable      ID = "prg:editable"
+	Connectable   ID = "prg:connectable"
+	Containable   ID = "prg:containable"
+	Container     ID = "prg:container"
+	Resizable     ID = "prg:resizable"
+	Styleable     ID = "prg:styleable"
+	WidthMode     ID = "prg:width-mode"
+	Adjustable    ID = "prg:adjustable-ends"
+	Reconnectable ID = "prg:reconnectable"
 )
 
 type Preset struct {
@@ -47,7 +48,14 @@ type Binding struct {
 }
 type Tool struct {
 	Title, Icon string
+	MatchDrag   func(*View, *Gesture) bool
 	Begin       func(*View, Point) (Interaction, error)
+}
+type Guide struct {
+	Points    []Point
+	Highlight map[string]bool
+	Objects   map[string]g.Object
+	Danger    bool
 }
 type Interaction interface {
 	Move(Point)
@@ -60,7 +68,12 @@ type PropertyEditor struct {
 	Field, Label        string
 	Options             []string
 	Multiline, ReadOnly bool
+	Color, Tokens       bool
+	Number              *NumberRange
 	Validate            func(string) error
+}
+type NumberRange struct {
+	Min, Max, Step, Default float64
 }
 type Catalog struct {
 	Types           *g.Types
@@ -95,6 +108,7 @@ type View struct {
 	Keys                                 *p.Keys
 	Selection                            map[string]bool
 	Editing                              string
+	EditAtEnd                            bool
 	editOriginal                         string
 	ReadOnly, KeyboardOnly, ReduceMotion bool
 	Direction                            string
@@ -103,6 +117,7 @@ type View struct {
 	Tool, Motion                         ID
 	Rules                                []Binding
 	Gesture                              *Gesture
+	Guide                                *Guide
 	Active                               Interaction
 	toolVersion                          uint64
 	Stroke                               []Point
@@ -264,6 +279,7 @@ func (v *View) Key(ctx context.Context, key string, down bool, now time.Time) er
 }
 func (v *View) Cancel() {
 	v.Keys.Cancel()
+	v.Guide = nil
 	v.Gesture = nil
 	v.Animation = nil
 	v.Scene.Preview = nil
@@ -282,6 +298,7 @@ func (v *View) BeginEdit(id string) error {
 	v.Cancel()
 	v.Select(id)
 	v.Editing = id
+	v.EditAtEnd = false
 	v.editOriginal = v.Text()
 	return nil
 }
@@ -292,6 +309,65 @@ func (v *View) Text() string {
 	}
 	return ""
 }
+func (v *View) PreviewText(text string) Rect {
+	item := v.Scene.Get(v.Editing)
+	if item == nil {
+		return Rect{}
+	}
+	o := item.Object.Clone()
+	def, ok := v.Catalog.Types.Resolve(o.Type)
+	if ok && def.Measure != nil && def.TextKey != "" {
+		o.Properties.Set(def.TextKey, text)
+		o.Bounds = def.Measure(o)
+		v.Scene.Preview = map[string]Rect{o.ID: o.Bounds}
+	}
+	return o.Bounds
+}
+
+func (v *View) ContinueText(ctx context.Context, text string, caret int) error {
+	binding, ok := v.Resolve("text.tab")
+	if !ok || v.Editing == "" {
+		return nil
+	}
+	runes := []rune(text)
+	caret = min(max(0, caret), len(runes))
+	before, after := string(runes[:caret]), string(runes[caret:])
+	if strings.TrimSpace(after) == "" {
+		before, after = text, ""
+	}
+	a := binding.Action
+	a.Args = maps.Clone(a.Args)
+	if a.Args == nil {
+		a.Args = p.Args{}
+	}
+	a.Args["before"], a.Args["after"] = before, after
+	return v.Execute(ctx, "keyboard", a)
+}
+
+func (v *View) ApplyText(tx *g.Tx, text string) error {
+	o, ok := tx.Get(v.Editing)
+	if !ok || !v.Catalog.Types.Can(o, Editable) {
+		return fmt.Errorf("对象已失效")
+	}
+	d, _ := v.Catalog.Types.Resolve(o.Type)
+	if d.TextKey == "" {
+		return fmt.Errorf("类型缺少文字属性")
+	}
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	if o.Properties.String(d.TextKey) == text {
+		return nil
+	}
+	if o.Properties.String(d.TextKey) != v.editOriginal {
+		return fmt.Errorf("文字已在其他视图修改，请复制当前输入后按 Esc 重新编辑")
+	}
+	o.Properties.Set(d.TextKey, text)
+	if d.Measure != nil {
+		o.Bounds = d.Measure(o)
+	}
+	tx.Put(o)
+	return nil
+}
+
 func (v *View) CommitText(text string) error {
 	if v.Editing == "" {
 		return nil
@@ -299,31 +375,10 @@ func (v *View) CommitText(text string) error {
 	if v.ReadOnly {
 		return fmt.Errorf("当前文档为只读")
 	}
-	err := v.Doc.Apply(v.Scene.Revision(), true, func(tx *g.Tx) error {
-		o, ok := tx.Get(v.Editing)
-		if !ok || !v.Catalog.Types.Can(o, Editable) {
-			return fmt.Errorf("对象已失效")
-		}
-		d, _ := v.Catalog.Types.Resolve(o.Type)
-		if d.TextKey == "" {
-			return fmt.Errorf("类型缺少文字属性")
-		}
-		text = strings.ReplaceAll(text, "\r\n", "\n")
-		if o.Properties.String(d.TextKey) == text {
-			return nil
-		}
-		if o.Properties.String(d.TextKey) != v.editOriginal {
-			return fmt.Errorf("文字已在其他视图修改，请复制当前输入后按 Esc 重新编辑")
-		}
-		o.Properties.Set(d.TextKey, text)
-		if d.Measure != nil {
-			o.Bounds = d.Measure(o)
-		}
-		tx.Put(o)
-		return nil
-	})
+	err := v.Doc.Apply(v.Scene.Revision(), true, func(tx *g.Tx) error { return v.ApplyText(tx, text) })
 	if err == nil {
 		v.Editing = ""
+		v.Scene.Preview = nil
 		v.Update()
 	}
 	return err

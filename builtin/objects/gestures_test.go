@@ -55,6 +55,106 @@ func TestCurvedRouteAndPort(t *testing.T) {
 	}
 }
 
+func TestChangeEdgeEnds(t *testing.T) {
+	v := newView(t)
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	create := func(kind g.ID, x, y float64) g.Object {
+		o, err := v.Catalog.Types.Create(kind, g.Point{X: x, Y: y})
+		check(err)
+		return o
+	}
+	a, b, c := create(objects.Text, 0, 0), create(objects.Text, 400, 0), create(objects.Text, 400, 300)
+	d := create(objects.Text, 0, 300)
+	line := create(objects.Line, 0, 0)
+	line.Ends = []string{a.ID, b.ID}
+	check(v.Doc.Edit(func(tx *g.Tx) error {
+		for _, o := range []g.Object{a, b, c, d, line} {
+			tx.Put(o)
+		}
+		return nil
+	}))
+	v.Update()
+	v.Select(line.ID)
+	ends := func() [2]g.Point {
+		t.Helper()
+		handles, ok := v.EndHandles(line.ID)
+		if !ok {
+			t.Fatal("missing handles")
+		}
+		return handles
+	}
+	drag := func(from, to g.Point, mod, shift bool) error {
+		t.Helper()
+		check(v.PressModified(t.Context(), v.Camera.Screen(from), 0, 1, mod, shift))
+		v.Move(v.Camera.Screen(to))
+		_, err := v.Release(t.Context(), v.Camera.Screen(to))
+		return err
+	}
+	want := func(source, target g.Object) {
+		t.Helper()
+		o, ok := v.Doc.Get(line.ID)
+		if !ok || !slices.Equal(o.Ends, []string{source.ID, target.ID}) || v.Guide != nil || v.Scene.Preview != nil {
+			t.Fatal("endpoints", o.Ends, v.Guide, v.Scene.Preview)
+		}
+	}
+	initial := ends()
+	middle := initial[0].Add(initial[1]).Mul(.5)
+	check(v.PressModified(t.Context(), v.Camera.Screen(middle), 0, 1, true, false))
+	v.Move(v.Camera.Screen(c.Bounds.Center()))
+	if v.Guide == nil || v.Guide.Objects[line.ID].Ends[1] != c.ID {
+		t.Fatal("missing reconnect preview")
+	}
+	v.Cancel()
+	want(a, b)
+	check(drag(middle, c.Bounds.Center(), true, false))
+	want(a, c)
+	if !v.Doc.History(false) {
+		t.Fatal("undo")
+	}
+	v.Update()
+	want(a, b)
+	check(drag(middle, d.Bounds.Center(), true, true))
+	want(d, b)
+	check(drag(ends()[0], a.Bounds.Center(), false, false))
+	want(a, b)
+	if err := drag(ends()[1], a.Bounds.Center(), false, false); err == nil {
+		t.Fatal("self-loop")
+	}
+	want(a, b)
+	check(drag(ends()[1], b.Bounds.Center().Add(g.Point{Y: -b.Bounds[3] * .4}), false, false))
+	if ends()[1].Y != b.Bounds[1] {
+		t.Fatal("custom port", ends())
+	}
+	check(v.Execute(t.Context(), "menu", p.Action{Command: "prg:graph.edge.reverse"}))
+	want(b, a)
+	if ends()[0].Y != b.Bounds[1] {
+		t.Fatal("reversed port", ends())
+	}
+	check(v.Execute(t.Context(), "menu", p.Action{Command: "prg:edge.endpoint-down"}))
+	if ends()[0].Y != b.Bounds[1]+b.Bounds[3] {
+		t.Fatal("reset port", ends())
+	}
+	other := create(objects.Line, 0, 0)
+	other.Ends = []string{b.ID, c.ID}
+	check(v.Doc.Edit(func(tx *g.Tx) error {
+		d.Properties.Put("locked", true)
+		tx.Put(d)
+		return tx.Insert(other)
+	}))
+	v.Update()
+	for _, node := range []g.Object{c, d} {
+		if err := drag(ends()[1], node.Bounds.Center(), false, false); err == nil {
+			t.Fatal("duplicate or locked accepted")
+		}
+		want(b, a)
+	}
+}
+
 func newView(t *testing.T) *e.View {
 	c := new(e.Catalog)
 	for _, register := range []func(*e.Catalog) (p.Release, error){objects.Register, presentation.Register} {
@@ -175,6 +275,67 @@ func TestCreateAndConnect(t *testing.T) {
 		t.Fatal("drag cancel")
 	}
 }
+func TestCutPreviewAndUndo(t *testing.T) {
+	v := newView(t)
+	ctx := t.Context()
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	makeNode := func(kind p.ID, x, y float64) g.Object {
+		o, _, err := v.Instantiate(kind, g.Point{X: x, Y: y}, "")
+		check(err)
+		return o
+	}
+	a := makeNode("prg:create.text", 100, 100)
+	b := makeNode("prg:create.point", 500, 100)
+	c := makeNode("prg:create.text", 300, 220)
+	d := makeNode("prg:create.text", 300, 320)
+	check(d.Properties.Put("locked", true))
+	back := makeNode("prg:create.text", 300, 425)
+	check(back.Properties.Put("isBackground", true))
+	edge := makeNode("prg:create.line", 0, 0)
+	edge.Ends = []string{a.ID, b.ID}
+	check(v.Doc.Edit(func(tx *g.Tx) error {
+		for _, o := range []g.Object{a, b, c, d, back, edge} {
+			tx.Put(o)
+		}
+		return nil
+	}))
+	v.Update()
+	v.Select(a.ID)
+	start, end := g.Point{X: 300, Y: 20}, g.Point{X: 300, Y: 500}
+	check(v.Press(ctx, start, 1, 1, false))
+	menu, err := v.Release(ctx, start)
+	check(err)
+	if !menu || v.Active != nil {
+		t.Fatal("click should open context menu")
+	}
+	rev := v.Doc.Revision()
+	check(v.Press(ctx, start, 1, 1, false))
+	v.Move(end)
+	if v.Guide == nil || len(v.Guide.Highlight) != 2 || !v.Guide.Highlight[edge.ID] || !v.Guide.Highlight[c.ID] {
+		t.Fatal("cut preview", v.Guide)
+	}
+	v.Cancel()
+	if v.Guide != nil || v.Doc.Revision() != rev {
+		t.Fatal("cancelled cut changed graph")
+	}
+	check(v.Press(ctx, start, 1, 1, false))
+	menu, err = v.Release(ctx, end)
+	check(err)
+	if menu || v.Doc.Len() != 3 || v.Doc.Revision() != rev+1 || v.Scene.Get(b.ID) != nil || !v.Selection[a.ID] {
+		t.Fatal("cut", v.Doc.Snapshot(), v.Selection)
+	}
+	v.Doc.History(false)
+	v.Update()
+	if v.Doc.Len() != 6 || v.Scene.Get(edge.ID) == nil || v.Scene.Get(b.ID) == nil {
+		t.Fatal("cut undo")
+	}
+}
+
 func TestPointAndContainer(t *testing.T) {
 	v := newView(t)
 	ctx := t.Context()

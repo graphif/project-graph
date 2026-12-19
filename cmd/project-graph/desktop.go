@@ -29,6 +29,7 @@ import (
 
 type desktop struct {
 	extensions extension.Manager
+	remote     *filesystem.Remote
 	documents  *d.Service
 	settings   base.URI
 	dir        string
@@ -76,14 +77,14 @@ func newDesktop(dir string) (*desktop, error) {
 		return nil, err
 	}
 	svc := &d.Service{Resources: store, Types: catalog.Types, Default: "prg:format.prg"}
-	if _, err := svc.Formats.Register("prg", svc.Default, d.Codec{Name: "Project Graph", MediaType: documentio.MediaType, Extension: "prg", Format: documentio.PRG{}}); err != nil {
+	if _, err := svc.Formats.Register("prg", svc.Default, d.Codec{Name: "Project Graph", MediaType: documentio.MediaType, Extension: "prg", Format: documentio.PRG{}, ReadManifest: documentio.ReadManifest}); err != nil {
 		return nil, err
 	}
 	uri, err := filesystem.URI(filepath.Join(dir, "settings.json"))
 	if err != nil {
 		return nil, err
 	}
-	app := &desktop{documents: svc, settings: uri, dir: dir, options: w.Options{Theme: "跟随系统", Policy: presentation.Screen, Grid: true, Timeout: 800}}
+	app := &desktop{remote: remote, documents: svc, settings: uri, dir: dir, options: w.Options{Theme: "跟随系统", Policy: presentation.Screen, Grid: true, Timeout: 800}}
 	file, _, err := store.Open(context.Background(), uri)
 	if err == nil {
 		defer file.Close()
@@ -120,7 +121,7 @@ func (a *desktop) window() (*w.Window, p.Release, error) {
 		group.Add(stop)
 	}
 	space := &w.Workspace{Editor: c, Menus: &m.Catalog{Commands: &c.Commands}, Documents: a.documents, Options: a.options, Draft: func(id string) base.URI { u, _ := base.NewURI("draft", "", "/"+id+".prg"); return u }}
-	win := w.NewWindow(space, w.Setup{LocalURI: filesystem.URI, NewWindow: a.open, Persist: a.persist, Example: mindmap.Files, Package: func(path string) (fs.FS, func() error, error) {
+	win := w.NewWindow(space, w.Setup{LocalURI: filesystem.URI, NewRemote: a.remoteDialog, NewWindow: a.open, Persist: a.persist, Example: mindmap.Files, Package: func(path string) (fs.FS, func() error, error) {
 		root, err := os.OpenRoot(path)
 		if err != nil {
 			return nil, nil, err
@@ -146,7 +147,11 @@ func (a *desktop) open() {
 		mygo.Dialog.Error("启动失败", err.Error())
 		return
 	}
-	native := mygo.NewWindow(mygo.WindowOptions{Title: "Project Graph", Width: 1180, Height: 780, MinWidth: 760, MinHeight: 520, UseContentSize: true, Content: ui.View(win.Show)})
+	native := mygo.NewWindow(mygo.WindowOptions{
+		Title: "Project Graph", Width: 1180, Height: 780, MinWidth: 760, MinHeight: 520,
+		UseContentSize: true, TitleBarStyle: mygo.TitleBarHiddenInset, TitleBarHeight: 44,
+		Vibrancy: mygo.VibrancyTabbed, Content: ui.View(win.Show),
+	})
 	win.BindNative(native)
 	native.OnClosed(release)
 }

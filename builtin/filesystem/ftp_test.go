@@ -91,7 +91,7 @@ func testTransfer(t *testing.T, mode string) {
 					return
 				}
 				reply(fmt.Sprintf("229 Entering Extended Passive Mode (|||%d|)", data.Addr().(*net.TCPAddr).Port))
-			case "STOR", "RETR":
+			case "STOR", "RETR", "LIST":
 				stream, err := data.Accept()
 				if err != nil {
 					return
@@ -117,7 +117,9 @@ func testTransfer(t *testing.T, mode string) {
 				if mode != "plain" {
 					stream = tls.Server(stream, config)
 				}
-				if cmd == "STOR" {
+				if cmd == "LIST" {
+					fmt.Fprint(stream, "-rw-r--r-- 1 test test 3 Jan 17 12:30 test.prg\r\n")
+				} else if cmd == "STOR" {
 					raw, err := io.ReadAll(stream)
 					if err != nil {
 						stream.Close()
@@ -170,6 +172,10 @@ func testTransfer(t *testing.T, mode string) {
 	}
 	defer stop()
 	u, _ := base.ParseURI(protocol + "://local/test.prg")
+	items, err := fs.List(t.Context(), fs.Locations()[0].Root)
+	if err != nil || len(items) != 1 || items[0].URI != u {
+		t.Fatal("listing", items, err)
+	}
 	one, err := fs.Write(t.Context(), u, bytes.NewBufferString("one"), r.Options{CreateOnly: true})
 	if err != nil {
 		t.Fatal(err)

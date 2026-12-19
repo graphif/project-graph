@@ -24,7 +24,32 @@ type Format interface {
 type Codec struct {
 	Name, MediaType, Extension string
 	Format                     Format
+	ReadManifest               func(context.Context, io.ReaderAt, int64) (g.Props, error)
 }
+
+func (s *Service) Manifest(ctx context.Context, u r.URI) (g.Props, error) {
+	codec, ok := s.Formats.Get(s.FormatFor(u))
+	if !ok || codec.ReadManifest == nil {
+		return nil, nil
+	}
+	src, info, err := s.Resources.Open(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	defer src.Close()
+	if reader, ok := src.(io.ReaderAt); ok && info.Size > 0 {
+		return codec.ReadManifest(ctx, reader, info.Size)
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Reader{Context: ctx, Source: src}, (1<<30)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > 1<<30 {
+		return nil, fmt.Errorf("文件过大")
+	}
+	return codec.ReadManifest(ctx, bytes.NewReader(raw), int64(len(raw)))
+}
+
 type Session interface {
 	Snapshot(context.Context) (g.Snapshot, error)
 	Capabilities(context.Context) (r.Caps, error)
@@ -235,7 +260,9 @@ func (s *Service) acquire(ctx context.Context, u r.URI, format p.ID, create bool
 	}
 	s.mu.Lock()
 	s.open[b.Key] = h
-	s.remember(b.URI)
+	if !create {
+		s.remember(b.URI)
+	}
 	s.mu.Unlock()
 	return h, nil
 }
@@ -386,8 +413,8 @@ func (h *Handle) persist(ctx context.Context, b Binding, rebind, replace bool) e
 		delete(s.open, old.Key)
 		s.open[b.Key] = h
 		h.session = nil
-		s.remember(b.URI)
 	}
+	s.remember(b.URI)
 	h.mu.Unlock()
 	s.mu.Unlock()
 	h.Document.MarkSaved(snap.Revision)

@@ -90,5 +90,14 @@ func (w *Window) setTheme() {
 	}
 	if w.Context != nil {
 		w.Context.SetTheme(theme.Value)
+		reduced := w.Options.Reduced
+		if w.Current != nil {
+			reduced = w.Current.Stage().View.ReduceMotion
+		}
+		if reduced {
+			w.Context.SetMotion(ui.MotionReduced)
+		} else {
+			w.Context.SetMotion(ui.MotionSystem)
+		}
 	}
 }

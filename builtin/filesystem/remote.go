@@ -11,6 +11,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	p "github.com/graphif/project-graph/internal/platform"
@@ -19,6 +20,7 @@ import (
 )
 
 type Connection struct {
+	Title         string `json:"title,omitempty"`
 	ID            string `json:"id"`
 	Scheme        string `json:"scheme"`
 	Host          string `json:"host"`
@@ -27,10 +29,12 @@ type Connection struct {
 	Username      string `json:"username"`
 	CredentialRef string `json:"credentialRef"`
 	KnownHosts    string `json:"knownHosts"`
+	IdentityFile  string `json:"identityFile,omitempty"`
 	Implicit      bool   `json:"implicitTLS"`
 	ReadOnly      bool   `json:"readOnly"`
 }
 type Remote struct {
+	mu          sync.RWMutex
 	Connections map[string]Connection
 	Secret      func(Connection) (string, error)
 	Client      *http.Client
@@ -44,7 +48,9 @@ func Password(c Connection) (string, error) {
 	return keyring.Get("Project Graph", c.CredentialRef)
 }
 func (m *Remote) resolve(u r.URI) (Connection, string, error) {
+	m.mu.RLock()
 	c, ok := m.Connections[u.Authority()]
+	m.mu.RUnlock()
 	if !ok || c.Scheme != u.Scheme() || c.Host == "" || c.Port < 1 || c.Port > 65535 {
 		return c, "", fmt.Errorf("未配置连接 %s", u.Authority())
 	}
@@ -61,24 +67,27 @@ func (m *Remote) Identity(u r.URI) (string, error) {
 	}
 	return fmt.Sprintf("%q@%s/%s", c.Username, c.address(), name), nil
 }
-func (m *Remote) Name(u r.URI) string { return path.Base(u.Path()) + " · " + u.Authority() }
+func (m *Remote) Name(u r.URI) string {
+	c, _, _ := m.resolve(u)
+	name := c.Title
+	if name == "" {
+		name = u.Authority()
+	}
+	return path.Base(u.Path()) + " · " + name
+}
 func (m *Remote) Capabilities(ctx context.Context, u r.URI) (r.Caps, error) {
 	c, _, err := m.resolve(u)
 	if err != nil {
 		return nil, err
 	}
-	return r.Caps{r.Read: true, r.Write: !c.ReadOnly, r.Conditional: c.Scheme == "webdav" || c.Scheme == "webdavs"}, ctx.Err()
+	return r.Caps{r.Read: true, r.Write: !c.ReadOnly, r.Directory: true, r.Conditional: c.Scheme == "webdav" || c.Scheme == "webdavs"}, ctx.Err()
 }
-func (m *Remote) request(ctx context.Context, c Connection, name string, data io.Reader, opt r.Options) (*http.Response, error) {
+func (m *Remote) request(ctx context.Context, c Connection, method, name string, data io.Reader, opt r.Options) (*http.Response, error) {
 	scheme := "https"
 	if c.Scheme == "webdav" {
 		scheme = "http"
 	}
 	target := url.URL{Scheme: scheme, Host: c.address(), Path: name}
-	method := http.MethodGet
-	if data != nil {
-		method = http.MethodPut
-	}
 	req, err := http.NewRequestWithContext(ctx, method, target.String(), data)
 	if err != nil {
 		return nil, err
@@ -92,6 +101,9 @@ func (m *Remote) request(ctx context.Context, c Connection, name string, data io
 	}
 	if opt.ContentType != "" {
 		req.Header.Set("Content-Type", opt.ContentType)
+	}
+	if method == "PROPFIND" {
+		req.Header.Set("Depth", "1")
 	}
 	if opt.CreateOnly {
 		req.Header.Set("If-None-Match", "*")
@@ -125,7 +137,7 @@ func (m *Remote) Register(s *r.Service) (p.Release, error) {
 	}
 	var group p.Group
 	for _, proto := range []struct{ name, alias string }{{"webdav", "dav"}, {"webdavs", "davs"}, {"sftp", "ssh"}, {"ftp", ""}, {"ftps", ""}} {
-		reg := r.Registration{Provider: m, Scheme: proto.name}
+		reg := r.Registration{Provider: m, Scheme: proto.name, List: m.List, Locations: func() []r.Location { return m.locations(proto.name) }}
 		if proto.alias != "" {
 			reg.Aliases = []string{proto.alias}
 		}

@@ -145,4 +145,21 @@ func TestNativeStage(t *testing.T) {
 	if v.Doc.Snapshot().Objects[1].Properties.String("text") != "方向" {
 		t.Fatal("blur commit")
 	}
+	tt.ClickCount(a, 2)
+	tt.Type("主题🌱新分支")
+	stage.Input.SetTextSelection(3, 3)
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	items := v.Doc.Snapshot().Objects
+	if len(items) != 5 || items[0].Properties.String("text") != "主题🌱" || items[3].Properties.String("text") != "新分支" || items[4].Ends[0] != items[0].ID || items[4].Ends[1] != items[3].ID || v.Editing != items[3].ID || !tt.Focused("编辑对象文字") {
+		t.Fatal("tab", v.Editing, items)
+	}
+	tt.Type("一")
+	if stage.Text.Peek() != "新分支一" {
+		t.Fatal("continuing edit", stage.Text.Peek())
+	}
+	tt.Key(0, ui.KeyEscape)
+	if !v.Doc.History(false) || v.Doc.Len() != 3 || v.Doc.Snapshot().Objects[0].Properties.String("text") != "中文图谱" {
+		t.Fatal("split should undo in one step")
+	}
 }
