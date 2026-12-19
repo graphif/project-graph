@@ -52,8 +52,9 @@ type Window struct {
 	Host                        *extension.Host
 	QuickProviders              p.Registry[QuickProvider]
 	extensions                  *ui.Signal[bool]
-	loaded                      *ui.Signal[bool]
-	unload                      p.Release
+	loaded                      *ui.Signal[int]
+	manager                     *extension.Manager
+	detach                      p.Release
 }
 
 func NewWindow(w *Workspace, setup Setup) *Window {
@@ -64,10 +65,11 @@ func NewWindow(w *Workspace, setup Setup) *Window {
 	win.creating = ui.NewSignal[*creation](nil)
 	win.inspector = ui.NewSignal[*inspection](nil)
 	win.media = ui.NewSignal[*mediaView](nil)
-	win.loaded = ui.NewSignal(false)
+	win.loaded = ui.NewSignal(0)
 	win.Host = &extension.Host{Catalog: w.Editor, Changed: win.reload}
 	w.Changed = win.refresh
 	w.Attach = win.attach
+	w.Observe = win.observe
 	return win
 }
 func (w *Window) report(err error) {
@@ -275,7 +277,7 @@ func (w *Window) BindNative(win *mygo.Window) {
 				w.report(err)
 				return
 			}
-			if t.Handle.Document.Dirty() {
+			if t.Handle.Document.Dirty() && t.Handle.LastView() {
 				ev.PreventDefault()
 				w.quitting = true
 				w.closing.Set(t)
@@ -286,6 +288,11 @@ func (w *Window) BindNative(win *mygo.Window) {
 }
 func (w *Window) Show() {
 	w.Context = ui.Current()
+	for _, t := range w.Tabs {
+		if t.observe == nil {
+			t.observe = w.observe(t)
+		}
+	}
 	w.setTheme()
 	if w.Current == nil && w.Draft != nil {
 		w.report(w.New(context.Background()))
@@ -297,9 +304,7 @@ func (w *Window) Show() {
 		}
 		w.Changed = nil
 		w.Host.Changed = nil
-		if w.unload != nil {
-			w.unload()
-		}
+		w.DetachExtensions()
 		for _, tab := range slices.Clone(w.Tabs) {
 			w.Close(tab, true)
 		}

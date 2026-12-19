@@ -15,6 +15,44 @@ import (
 	"github.com/graphif/project-graph/sdk/mindmap"
 )
 
+func TestExtensionWindowLifetime(t *testing.T) {
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	app, err := newDesktop(t.TempDir())
+	check(err)
+	first, stop, err := app.window()
+	check(err)
+	defer stop()
+	second, closeSecond, err := app.window()
+	check(err)
+	defer closeSecond()
+	check(first.Install(mindmap.Files))
+	third, closeThird, err := app.window()
+	check(err)
+	defer closeThird()
+	stop()
+	if len(second.Host.Installed()) != 1 || len(third.Host.Panels.IDs()) != 1 {
+		t.Fatal("shared extension missing")
+	}
+	check(second.New(t.Context()))
+	v := second.Current.Stage().View
+	check(v.Execute(t.Context(), "palette", p.Action{Command: "mindmap:create.topic"}))
+	check(v.CommitText("跨窗口"))
+	third.Disable()
+	if _, ok := second.Editor.Commands.Get("mindmap:create.topic"); ok || len(second.Host.Panels.IDs()) != 0 {
+		t.Fatal("stale extension")
+	}
+	check(second.Install(mindmap.Files))
+	if _, ok := third.Editor.Commands.Get("mindmap:create.topic"); !ok {
+		t.Fatal("not restored")
+	}
+	check(second.Close(second.Current, true))
+}
+
 func TestSFTPWorkspaceLifecycle(t *testing.T) {
 	ctx := t.Context()
 	check := func(err error) {

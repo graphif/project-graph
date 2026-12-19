@@ -3,14 +3,58 @@ package workbench
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/graphif/project-graph/internal/base"
+	p "github.com/graphif/project-graph/internal/platform"
 	d "github.com/graphif/project-graph/internal/platform/documents"
 	r "github.com/graphif/project-graph/internal/platform/resources"
 )
+
+func (w *Window) observe(tab *Tab) p.Release {
+	ctx := w.Context
+	if ctx == nil {
+		return nil
+	}
+	doc := tab.Handle.Document
+	updates, stop := doc.Subscribe()
+	go func() {
+		for range updates {
+			ctx.Post(func() {
+				if !slices.Contains(w.Tabs, tab) {
+					return
+				}
+				binding := tab.Handle.Binding()
+				rebound := binding.Key != tab.bound.Key
+				if rebound {
+					tab.Draft = false
+					tab.bound = binding
+				}
+				for _, st := range tab.Stages {
+					if rebound {
+						st.View.ReadOnly = false
+						st.View.Scope.Values["prg:resource.scheme"] = binding.URI.Scheme()
+						st.View.Scope.Capabilities["prg:document.save"] = true
+					}
+					if st.View.Scene.Revision() != doc.Revision() {
+						st.View.Update()
+						if w.Current == tab {
+							st.Canvas.Repaint()
+						}
+					}
+				}
+				if w.Current != tab {
+					w.list.Update(func(n int) int { return n + 1 })
+				}
+				w.refresh()
+			})
+		}
+	}()
+	return stop
+}
 
 func (w *Window) Open(uri base.URI) {
 	go func() {

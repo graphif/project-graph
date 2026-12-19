@@ -27,11 +27,13 @@ type Options struct {
 	Menus    m.Overrides `json:"menus"`
 }
 type Tab struct {
-	Handle *d.Handle
-	Stages []*Stage
-	Active int
-	Draft  bool
-	Name   string
+	Handle  *d.Handle
+	Stages  []*Stage
+	Active  int
+	Draft   bool
+	Name    string
+	observe p.Release
+	bound   d.Binding
 }
 
 func (t *Tab) Stage() *Stage { return t.Stages[t.Active] }
@@ -57,6 +59,7 @@ type Workspace struct {
 	Report    func(error)
 	Changed   func()
 	Attach    func(*Stage)
+	Observe   func(*Tab) p.Release
 	next      int
 }
 
@@ -80,13 +83,22 @@ func (w *Workspace) Add(ctx context.Context, h *d.Handle, draft bool) error {
 			return w.Switch(tab)
 		}
 	}
-	tab := &Tab{Handle: h, Draft: draft, Name: fmt.Sprintf("未命名 %d", w.next)}
+	tab := &Tab{Handle: h, Draft: draft, Name: fmt.Sprintf("未命名 %d", w.next), bound: h.Binding()}
 	if err := w.addStage(ctx, tab); err != nil {
 		h.Close(true)
 		return err
 	}
 	w.Tabs = append(w.Tabs, tab)
-	return w.Switch(tab)
+	if err := w.Switch(tab); err != nil {
+		w.Tabs = w.Tabs[:len(w.Tabs)-1]
+		tab.Stage().View.Close()
+		h.Close(true)
+		return err
+	}
+	if w.Observe != nil {
+		tab.observe = w.Observe(tab)
+	}
+	return nil
 }
 func (w *Workspace) addStage(ctx context.Context, t *Tab) error {
 	caps, err := t.Handle.Capabilities(ctx)
@@ -210,6 +222,10 @@ func (w *Workspace) Close(t *Tab, discard bool) error {
 	}
 	if err := t.Handle.Close(discard); err != nil {
 		return err
+	}
+	if t.observe != nil {
+		t.observe()
+		t.observe = nil
 	}
 	for _, st := range t.Stages {
 		st.View.Close()

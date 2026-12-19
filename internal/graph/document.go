@@ -169,6 +169,7 @@ func (d *Document) MarkSaved(rev uint64) {
 	defer d.mu.Unlock()
 	if rev <= d.revision && rev >= d.saved {
 		d.saved = rev
+		d.signal()
 	}
 }
 func (d *Document) Get(id string) (Object, bool) {
@@ -403,6 +404,9 @@ func (d *Document) notify(cs ChangeSet) {
 		d.log = d.log[1:]
 	}
 	d.log = append(d.log, cs)
+	d.signal()
+}
+func (d *Document) signal() {
 	for c := range d.subscribers {
 		select {
 		case <-c:

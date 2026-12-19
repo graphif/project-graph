@@ -6,11 +6,13 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/graphif/project-graph/internal/extension"
 	p "github.com/graphif/project-graph/internal/platform"
 	m "github.com/graphif/project-graph/internal/workbench/menus"
 )
 
 func (w *Window) reload() {
+	w.loaded.Update(func(n int) int { return n + 1 })
 	w.cancelMenu()
 	for _, tab := range w.Tabs {
 		for _, stage := range tab.Stages {
@@ -24,25 +26,42 @@ func (w *Window) reload() {
 	w.refresh()
 }
 func (w *Window) Install(dir fs.FS) error {
-	stop, err := w.Host.Install(dir)
+	if w.manager == nil {
+		if err := w.UseExtensions(new(extension.Manager)); err != nil {
+			return err
+		}
+	}
+	return w.manager.Install(dir)
+}
+func (w *Window) UseExtensions(mgr *extension.Manager) error {
+	w.DetachExtensions()
+	stop, err := mgr.Attach(w.Host)
 	if err != nil {
 		return err
 	}
-	w.unload = stop
-	w.loaded.Set(true)
+	w.manager = mgr
+	w.detach = stop
 	return nil
 }
+func (w *Window) DetachExtensions() {
+	if w.detach != nil {
+		w.detach()
+		w.detach = nil
+		w.manager = nil
+	}
+}
 func (w *Window) Disable() {
-	if w.unload != nil {
-		w.unload()
-		w.unload = nil
-		w.loaded.Set(false)
+	if w.manager != nil {
+		w.manager.Disable("")
 	}
 }
 func (w *Window) extensionPanel(panel ui.Element) {
 	panel.Label("扩展管理").Style(s.Width(480))
 	heading("extension", "扩展管理")
-	ui.Show(w.loaded, func() {
+	ui.DynamicOn(w.loaded.Get, func(_ int) {
+		for _, id := range w.Host.Installed() {
+			field("extension", w.Host.Name(id), func() { m.Button("停用扩展", "close", false, func() { w.manager.Disable(id.Owner()) }) })
+		}
 		for _, id := range w.Host.Panels.IDs() {
 			spec, _ := w.Host.Panels.Get(id)
 			heading("tree", spec.Title)
@@ -68,9 +87,7 @@ func (w *Window) extensionPanel(panel ui.Element) {
 			})
 		}
 		ui.Divider()
-		m.Button("停用扩展", "close", false, w.Disable)
-	}, func() {
-		if w.Setup.Example != nil {
+		if w.Setup.Example != nil && len(w.Host.Installed()) == 0 {
 			m.Button("安装思维导图示例", "tree", false, func() { w.report(w.Install(w.Setup.Example)) })
 		}
 		if w.Setup.Package != nil {

@@ -94,6 +94,7 @@ type View struct {
 	Keys                                 *p.Keys
 	Selection                            map[string]bool
 	Editing                              string
+	editOriginal                         string
 	ReadOnly, KeyboardOnly, ReduceMotion bool
 	Direction                            string
 	Scope                                *p.Scope
@@ -279,6 +280,7 @@ func (v *View) BeginEdit(id string) error {
 	v.Cancel()
 	v.Select(id)
 	v.Editing = id
+	v.editOriginal = v.Text()
 	return nil
 }
 func (v *View) Text() string {
@@ -307,6 +309,9 @@ func (v *View) CommitText(text string) error {
 		text = strings.ReplaceAll(text, "\r\n", "\n")
 		if o.Properties.String(d.TextKey) == text {
 			return nil
+		}
+		if o.Properties.String(d.TextKey) != v.editOriginal {
+			return fmt.Errorf("文字已在其他视图修改，请复制当前输入后按 Esc 重新编辑")
 		}
 		o.Properties.Set(d.TextKey, text)
 		if d.Measure != nil {

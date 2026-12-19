@@ -26,7 +26,12 @@ type Host struct {
 	Changed    func()
 }
 
-func (h *Host) Install(dir fs.FS) (p.Release, error) {
+type Package struct {
+	manifest sdk.Manifest
+	code     []byte
+}
+
+func readPackage(dir fs.FS) (*Package, error) {
 	data, err := fs.ReadFile(dir, "manifest.json")
 	if err != nil {
 		return nil, err
@@ -56,7 +61,33 @@ func (h *Host) Install(dir fs.FS) (p.Release, error) {
 	if len(code) < 8 || string(code[:4]) != "\x00asm" || len(code) > 8<<20 {
 		return nil, fmt.Errorf("无效 WebAssembly 模块")
 	}
-	runtime := NewRuntime(code)
+	return &Package{manifest: m, code: code}, nil
+}
+func (h *Host) Install(dir fs.FS) (p.Release, error) {
+	pkg, err := readPackage(dir)
+	if err != nil {
+		return nil, err
+	}
+	stop, err := pkg.registerTypes(h.Catalog.Types)
+	if err != nil {
+		return nil, err
+	}
+	release, err := h.attach(pkg)
+	if err != nil {
+		stop()
+		return nil, err
+	}
+	h.changed()
+	return sync.OnceFunc(func() { release(); stop(); h.changed() }), nil
+}
+func (h *Host) changed() {
+	if h.Changed != nil {
+		h.Changed()
+	}
+}
+func (h *Host) attach(pkg *Package) (p.Release, error) {
+	m := pkg.manifest
+	runtime := NewRuntime(pkg.code)
 	group := p.Group{runtime.Close}
 	ok := false
 	defer func() {
@@ -70,21 +101,6 @@ func (h *Host) Install(dir fs.FS) (p.Release, error) {
 	}
 	group.Add(stop)
 	c := h.Catalog
-	defs := make([]g.Type, 0, len(m.Contributes.ObjectTypes))
-	for _, item := range m.Contributes.ObjectTypes {
-		caps := map[p.ID]bool{}
-		for _, cap := range item.Capabilities {
-			caps[p.ID(cap)] = true
-		}
-		defs = append(defs, g.Type{ID: p.ID(item.ID), Parent: p.ID(item.Parent), Version: item.Version, Schema: item.Schema, Renderer: p.ID(item.Renderer), Defaults: item.Defaults, Caps: caps})
-	}
-	if len(defs) > 0 {
-		stop, err := c.Types.Register(m.ID, defs...)
-		if err != nil {
-			return nil, err
-		}
-		group.Add(stop)
-	}
 	for _, preset := range m.Contributes.Presets {
 		if _, ok := c.Types.Resolve(p.ID(preset.Type)); !ok {
 			return nil, fmt.Errorf("预设类型缺失 %s", preset.Type)
@@ -191,15 +207,7 @@ func (h *Host) Install(dir fs.FS) (p.Release, error) {
 		group.Add(stop)
 	}
 	ok = true
-	if h.Changed != nil {
-		h.Changed()
-	}
-	return sync.OnceFunc(func() {
-		group.Close()
-		if h.Changed != nil {
-			h.Changed()
-		}
-	}), nil
+	return sync.OnceFunc(group.Close), nil
 }
 func layout(ctx context.Context, v *e.View, ids []string, rt *Runtime, export string, args p.Args) error {
 	if v.ReadOnly {

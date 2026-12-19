@@ -65,6 +65,11 @@ type Handle struct {
 }
 
 func (h *Handle) Binding() Binding { h.mu.RLock(); defer h.mu.RUnlock(); return h.bound }
+func (h *Handle) LastView() bool {
+	h.service.mu.Lock()
+	defer h.service.mu.Unlock()
+	return h.users == 1
+}
 func (h *Handle) Capabilities(ctx context.Context) (r.Caps, error) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()

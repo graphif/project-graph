@@ -18,6 +18,7 @@ import (
 	"github.com/graphif/project-graph/builtin/presentation"
 	"github.com/graphif/project-graph/internal/base"
 	e "github.com/graphif/project-graph/internal/editor"
+	"github.com/graphif/project-graph/internal/extension"
 	p "github.com/graphif/project-graph/internal/platform"
 	d "github.com/graphif/project-graph/internal/platform/documents"
 	r "github.com/graphif/project-graph/internal/platform/resources"
@@ -27,10 +28,11 @@ import (
 )
 
 type desktop struct {
-	documents *d.Service
-	settings  base.URI
-	dir       string
-	options   w.Options
+	extensions extension.Manager
+	documents  *d.Service
+	settings   base.URI
+	dir        string
+	options    w.Options
 }
 
 func newDesktop(dir string) (*desktop, error) {
@@ -131,6 +133,11 @@ func (a *desktop) window() (*w.Window, p.Release, error) {
 		return nil, nil, err
 	}
 	group.Add(stop)
+	if err := win.UseExtensions(&a.extensions); err != nil {
+		group.Close()
+		return nil, nil, err
+	}
+	group.Add(win.DetachExtensions)
 	return win, group.Close, nil
 }
 func (a *desktop) open() {

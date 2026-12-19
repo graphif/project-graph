@@ -6,11 +6,71 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/graphif/project-graph/internal/base"
 	e "github.com/graphif/project-graph/internal/editor"
 	"github.com/graphif/project-graph/internal/graph"
 	p "github.com/graphif/project-graph/internal/platform"
 	w "github.com/graphif/project-graph/internal/workbench"
 )
+
+func TestShareWindows(t *testing.T) {
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	app, err := newDesktop(t.TempDir())
+	check(err)
+	a, closeA, err := app.window()
+	check(err)
+	defer closeA()
+	b, closeB, err := app.window()
+	check(err)
+	defer closeB()
+	u, err := base.ParseURI("memory:///windows.prg")
+	check(err)
+	h, err := app.documents.Create(t.Context(), u)
+	check(err)
+	check(a.Add(t.Context(), h, false))
+	other, err := app.documents.Open(t.Context(), u)
+	check(err)
+	check(b.Add(t.Context(), other, false))
+	ta := ui.NewTester(a.Show, 950, 620)
+	defer ta.Close()
+	tb := ui.NewTester(b.Show, 950, 620)
+	defer tb.Close()
+	first := a.Current.Stage().View
+	second := b.Current.Stage().View
+	check(first.Execute(t.Context(), "palette", p.Action{Command: "prg:object.create", Args: p.Args{"text": "初始"}}))
+	id := first.Selected()[0]
+	syncView := func() {
+		deadline := time.Now().Add(3 * time.Second)
+		for second.Scene.Revision() != first.Doc.Revision() {
+			tb.Frame()
+			if time.Now().After(deadline) {
+				t.Fatal("view did not follow document")
+			}
+		}
+	}
+	syncView()
+	if second.Scene.Get(id) == nil || len(second.Selection) != 0 || h.LastView() {
+		t.Fatal("view isolation")
+	}
+	check(first.BeginEdit(id))
+	check(second.BeginEdit(id))
+	check(first.CommitText("左"))
+	syncView()
+	if second.CommitText("右") == nil || second.Text() != "左" {
+		t.Fatal("lost concurrent edit")
+	}
+	second.Editing = ""
+	check(a.Close(a.Current, false))
+	if !other.LastView() || !second.Doc.Dirty() {
+		t.Fatal("last window must own unsaved changes")
+	}
+	check(other.Save(t.Context()))
+}
 
 func TestQuickAccessProviders(t *testing.T) {
 	app, err := newDesktop(t.TempDir())
