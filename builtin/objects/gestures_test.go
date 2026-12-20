@@ -14,6 +14,37 @@ import (
 	r "github.com/graphif/project-graph/internal/render"
 )
 
+func TestGenerateTestGraphs(t *testing.T) {
+	for _, tc := range []struct {
+		command      p.ID
+		nodes, edges int
+	}{
+		{"prg:test.create-100-nodes", 100, 0},
+		{"prg:test.create-1000-nodes", 1000, 0},
+		{"prg:test.create-10000-nodes", 10000, 0},
+		{"prg:test.create-dense-graph", 1000, 2000},
+	} {
+		t.Run(string(tc.command), func(t *testing.T) {
+			v := newView(t)
+			action := p.Action{Command: tc.command}
+			v.ReadOnly = true
+			if v.Execute(t.Context(), "palette", action) == nil || v.Doc.Len() != 0 {
+				t.Fatal("read-only view accepted generation")
+			}
+			v.ReadOnly = false
+			if err := v.Execute(t.Context(), "palette", action); err != nil {
+				t.Fatal(err)
+			}
+			if v.Scene.Nodes.Len() != tc.nodes || v.Scene.Edges.Len() != tc.edges {
+				t.Fatal("unexpected graph size", v.Scene.Nodes.Len(), v.Scene.Edges.Len())
+			}
+			if !v.Doc.History(false) || v.Doc.Len() != 0 || !v.Doc.History(true) || v.Doc.Len() != tc.nodes+tc.edges {
+				t.Fatal("batch undo/redo")
+			}
+		})
+	}
+}
+
 func TestCurvedRouteAndPort(t *testing.T) {
 	v := newView(t)
 	router, _ := v.Catalog.Render.Routers.Get(v.Pipeline.Config.Router)

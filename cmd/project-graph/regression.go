@@ -60,20 +60,12 @@ func (r *regressionScene) configure(scene int) {
 			y := (float64(i/columns) + .5 - float64(rows)/2) * 1152 / float64(rows) / z
 			o.Bounds = o.Bounds.Move(g.Point{X: x, Y: y}.Sub(o.Bounds.Center()))
 			tx.Put(o)
-			next := 1
-			if i%columns == columns-1 {
-				next = -2
-			}
-			for _, direction := range []int{-1, 1} {
-				dy := direction
-				if i/columns+dy < 0 || i/columns+dy >= rows {
-					dy *= -2
-				}
+			for _, target := range objects.GridTargets(i, columns, rows) {
 				link, err := r.catalog.Types.Create(objects.Line, g.Point{})
 				if err != nil {
 					return err
 				}
-				link.Ends = []string{o.ID, strconv.Itoa(i + next + dy*columns)}
+				link.Ends = []string{o.ID, strconv.Itoa(target)}
 				tx.Put(link)
 			}
 		}

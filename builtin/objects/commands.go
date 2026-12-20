@@ -64,6 +64,10 @@ func commands(c *e.Catalog, group *p.Group) error {
 		group.Add(release)
 	}
 	register("prg:object.create", "创建节点", "plus", "", true, create)
+	register("prg:test.create-100-nodes", "测试：创建 100 个节点", "grid", "prg:editor.focus", true, createTestGraph(10, 10, false))
+	register("prg:test.create-1000-nodes", "测试：创建 1000 个节点", "grid", "prg:editor.focus", true, createTestGraph(40, 25, false))
+	register("prg:test.create-10000-nodes", "测试：创建 10000 个节点", "grid", "prg:editor.focus", true, createTestGraph(100, 100, false))
+	register("prg:test.create-dense-graph", "测试：创建 1000 个节点和 2000 条连线", "link", "prg:editor.focus", true, createTestGraph(40, 25, true))
 	register("prg:relation.create", "建立连接", "link", "", true, connect)
 	register("prg:tree.branch", "创建子节点", "tree", "prg:input.focus && prg:selection.count == 1 && hasCapability('prg:width-mode')", true, branch)
 	register("prg:graph.node.edit", "编辑文字", "pencil", "prg:selection.count == 1 && hasCapability('prg:editable') && !prg:document.read-only", false, func(_ context.Context, in p.Invocation, _ p.Args) error {

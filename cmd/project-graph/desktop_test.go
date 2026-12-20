@@ -75,6 +75,48 @@ func TestShareWindows(t *testing.T) {
 	check(other.Save(t.Context()))
 }
 
+func TestGenerateGraphFromPalette(t *testing.T) {
+	app, err := newDesktop(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	win, release, err := app.window()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	tt := ui.NewTester(win.Show, 940, 648)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	view := win.Current.Stage().View
+	win.Execute(p.Action{Command: "prg:object.create", Args: p.Args{"text": "已有节点"}})
+	previous := view.Scene.Nodes.Bounds()
+	revision := view.Doc.Revision()
+	if err := tt.Click("命令面板"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("测试")
+	tt.Advance(time.Second)
+	if err := tt.Click("测试：创建 1000 个节点"); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	tt.Advance(time.Second)
+	if view.Doc.Revision() != revision+1 || view.Scene.Nodes.Len() != 1001 || view.Scene.Edges.Len() != 0 || view.Editing != "" {
+		t.Fatal("expected a single batch", view.Doc.Revision(), view.Doc.Len(), view.Editing)
+	}
+	view.Camera.Advance(time.Now().Add(time.Second), false)
+	visible := view.Camera.Visible()
+	for _, node := range view.Doc.Snapshot().Objects[1:] {
+		if node.Bounds.Intersects(previous) || !visible.Contains(node.Bounds.Center()) {
+			t.Fatal("unexpected layout", node.Bounds, previous, visible)
+		}
+	}
+	tt.Key(ui.Cmd, ui.KeyZ)
+	if view.Doc.Len() != 1 || view.Scene.Nodes.Bounds() != previous {
+		t.Fatal("undo did not restore the original graph", view.Doc.Len())
+	}
+}
+
 func TestNativeCommandPalette(t *testing.T) {
 	app, err := newDesktop(t.TempDir())
 	if err != nil {
