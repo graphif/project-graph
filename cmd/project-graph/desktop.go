@@ -42,7 +42,7 @@ func newDesktop(dir string) (*desktop, error) {
 		if err != nil {
 			return nil, err
 		}
-		dir = filepath.Join(root, "Project Graph Native")
+		dir = filepath.Join(root, "Project Graph")
 	}
 	store := new(r.Service)
 	connections := map[string]filesystem.Connection{}
@@ -121,7 +121,7 @@ func (a *desktop) window() (*w.Window, p.Release, error) {
 		group.Add(stop)
 	}
 	space := &w.Workspace{Editor: c, Menus: &m.Catalog{Commands: &c.Commands}, Documents: a.documents, Options: a.options, Draft: func(id string) base.URI { u, _ := base.NewURI("draft", "", "/"+id+".prg"); return u }}
-	win := w.NewWindow(space, w.Setup{LocalURI: filesystem.URI, NewRemote: a.remoteDialog, NewWindow: a.open, Persist: a.persist, Example: mindmap.Files, Package: func(path string) (fs.FS, func() error, error) {
+	win := w.NewWindow(space, w.Setup{LocalURI: filesystem.URI, NewRemote: a.remoteDialog, ManageRemote: a.manageRemote, NewWindow: a.open, Persist: a.persist, Example: mindmap.Files, Package: func(path string) (fs.FS, func() error, error) {
 		root, err := os.OpenRoot(path)
 		if err != nil {
 			return nil, nil, err

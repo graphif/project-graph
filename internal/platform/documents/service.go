@@ -376,7 +376,7 @@ func (h *Handle) Export(ctx context.Context, u r.URI, format p.ID, replace bool)
 	if err := codec.Format.Encode(ctx, h.Document.Snapshot(), &data); err != nil {
 		return err
 	}
-	_, err = s.Resources.Write(ctx, b.URI, &data, r.Options{CreateOnly: !replace, ContentType: codec.MediaType})
+	_, err = s.Resources.Write(ctx, b.URI, &data, r.Options{ExpectedKey: b.Key, CreateOnly: !replace, ContentType: codec.MediaType})
 	return err
 }
 func (h *Handle) persist(ctx context.Context, b Binding, rebind, replace bool) error {
@@ -398,7 +398,7 @@ func (h *Handle) persist(ctx context.Context, b Binding, rebind, replace bool) e
 	if err := codec.Format.Encode(ctx, snap, &buf); err != nil {
 		return err
 	}
-	opts := r.Options{Expected: b.Version, CreateOnly: b.Version == "" && !replace, ContentType: codec.MediaType}
+	opts := r.Options{ExpectedKey: b.Key, Expected: b.Version, CreateOnly: b.Version == "" && !replace, ContentType: codec.MediaType}
 	info, err := s.Resources.Write(ctx, b.URI, &buf, opts)
 	if err != nil {
 		return err

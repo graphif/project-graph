@@ -60,12 +60,15 @@ func (m *Remote) resolve(u r.URI) (Connection, string, error) {
 	return c, path.Join("/", c.Root, path.Clean("/"+u.Path())), nil
 }
 func (c Connection) address() string { return net.JoinHostPort(c.Host, strconv.Itoa(c.Port)) }
+func (c Connection) identity(name string) string {
+	return fmt.Sprintf("%q@%s/%s", c.Username, c.address(), name)
+}
 func (m *Remote) Identity(u r.URI) (string, error) {
 	c, name, err := m.resolve(u)
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%q@%s/%s", c.Username, c.address(), name), nil
+	return c.identity(name), nil
 }
 func (m *Remote) Name(u r.URI) string {
 	c, _, _ := m.resolve(u)

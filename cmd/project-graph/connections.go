@@ -14,30 +14,73 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/graphif/project-graph/builtin/filesystem"
 	"github.com/graphif/project-graph/internal/base"
+	w "github.com/graphif/project-graph/internal/workbench"
+	m "github.com/graphif/project-graph/internal/workbench/menus"
 )
 
-func (a *desktop) remoteDialog(parent *mygo.Window, panel ui.Element, added func(base.URI), dismiss func()) {
+func (a *desktop) remoteDialog(parent *mygo.Window, panel ui.Element, added func(base.URI, error), dismiss func()) {
 	home, _ := os.UserHomeDir()
-	a.remoteForm(parent, panel, home, added, dismiss)
+	a.remoteForm(parent, panel, home, filesystem.Connection{}, added, dismiss)
 }
 
-func (a *desktop) remoteForm(parent *mygo.Window, panel ui.Element, home string, added func(base.URI), dismiss func()) {
-	panel.Label("添加远程连接").Style(s.Width(520), s.MaxHeight(s.Percent(94)))
+func (a *desktop) manageRemote(root base.URI) w.RemoteActions {
+	previous, ok := a.remote.Connection(root)
+	if !ok {
+		return w.RemoteActions{}
+	}
+	return w.RemoteActions{
+		Edit: func(parent *mygo.Window, panel ui.Element, saved func(base.URI, error), dismiss func()) {
+			home, _ := os.UserHomeDir()
+			a.remoteForm(parent, panel, home, previous, saved, dismiss)
+		},
+		Delete: func(ctx context.Context) error {
+			config, err := filesystem.URI(filepath.Join(a.dir, "connections.json"))
+			if err != nil {
+				return err
+			}
+			return a.remote.RemoveConnection(ctx, a.documents.Resources, config, previous)
+		},
+	}
+}
+
+func (a *desktop) remoteForm(parent *mygo.Window, panel ui.Element, home string, previous filesystem.Connection, saved func(base.URI, error), dismiss func()) {
+	heading := "添加远程连接"
+	initial := previous
+	if previous.ID == "" {
+		initial.Scheme, initial.Port = "sftp", 22
+	} else {
+		heading = "编辑远程连接"
+		if initial.Title == "" {
+			initial.Title = initial.ID
+		}
+	}
+	if initial.Root == "" {
+		initial.Root = "/"
+	}
+	if initial.KnownHosts == "" && home != "" {
+		initial.KnownHosts = filepath.Join(home, ".ssh", "known_hosts")
+	}
+	panel.Label(heading).Style(s.Width(520), s.MaxHeight(s.Percent(94)))
 	ctx := ui.Current()
 	life, cancel := context.WithCancel(context.Background())
 	ui.OnCleanup(cancel)
-	title, host, user, secret := ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal("")
-	protocol := ui.NewSignal("SFTP")
-	port := ui.NewSignal(22.)
-	defaults := map[string]float64{"SFTP": 22, "WebDAVS": 443, "WebDAV": 80, "FTPS": 21, "FTP": 21}
-	root := ui.NewSignal("/")
-	knownPath := ""
-	if home != "" {
-		knownPath = filepath.Join(home, ".ssh", "known_hosts")
+	title, host, user, secret := ui.NewSignal(initial.Title), ui.NewSignal(initial.Host), ui.NewSignal(initial.Username), ui.NewSignal("")
+	protocols := []string{"SFTP", "WebDAVS", "WebDAV", "FTPS", "FTP"}
+	protocolName := strings.ToUpper(initial.Scheme)
+	for _, name := range protocols {
+		if strings.EqualFold(name, initial.Scheme) {
+			protocolName = name
+			break
+		}
 	}
-	identity, known := ui.NewSignal(""), ui.NewSignal(knownPath)
+	protocol := ui.NewSignal(protocolName)
+	port := ui.NewSignal(float64(initial.Port))
+	defaults := map[string]float64{"SFTP": 22, "WebDAVS": 443, "WebDAV": 80, "FTPS": 21, "FTP": 21}
+	root := ui.NewSignal(initial.Root)
+	identity, known := ui.NewSignal(initial.IdentityFile), ui.NewSignal(initial.KnownHosts)
 	passphrase := ui.NewSignal("")
-	readonly, implicit := ui.NewSignal(false), ui.NewSignal(false)
+	readonly, implicit := ui.NewSignal(initial.ReadOnly), ui.NewSignal(initial.Implicit)
+	forget := ui.NewSignal(false)
 	defaultPort := func() float64 {
 		scheme := protocol.Get()
 		if scheme == "FTPS" && implicit.Get() {
@@ -45,17 +88,21 @@ func (a *desktop) remoteForm(parent *mygo.Window, panel ui.Element, home string,
 		}
 		return defaults[scheme]
 	}
-	previous := defaultPort()
+	lastPort := defaults[protocolName]
+	if initial.Implicit && initial.Scheme == "ftps" {
+		lastPort = 990
+	}
 	ui.Watch(defaultPort, func(next, _ float64) {
-		if port.Peek() == previous {
+		if port.Peek() == lastPort {
 			port.Set(next)
 		}
-		previous = next
+		lastPort = next
 	})
 	problem := ui.NewSignal("")
 	busy, importing := ui.NewSignal(false), ui.NewSignal(false)
 	ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
-		ui.Text("添加远程连接").Style(s.FontSize(17), s.FontWeight(s.Bold))
+		ui.Icon(m.Icon("server"))
+		ui.Text(heading).Style(s.FontSize(17), s.FontWeight(s.Bold))
 		ui.Spacer()
 		ui.Button("从 .ssh/config 导入").Disabled(busy).OnClick(func() {
 			if home == "" {
@@ -68,7 +115,7 @@ func (a *desktop) remoteForm(parent *mygo.Window, panel ui.Element, home string,
 	ui.Dialog(importing, func(dialog ui.Element) {
 		sshHostPicker(dialog, home, func(c filesystem.Connection) {
 			protocol.Set("SFTP")
-			previous = defaults["SFTP"]
+			lastPort = defaults["SFTP"]
 			port.Set(float64(c.Port))
 			title.Set(c.Title)
 			host.Set(c.Host)
@@ -78,6 +125,7 @@ func (a *desktop) remoteForm(parent *mygo.Window, panel ui.Element, home string,
 			identity.Set(c.IdentityFile)
 			secret.Set("")
 			passphrase.Set("")
+			forget.Set(false)
 			problem.Set("")
 			importing.Set(false)
 		}, func() { importing.Set(false) })
@@ -105,11 +153,34 @@ func (a *desktop) remoteForm(parent *mygo.Window, panel ui.Element, home string,
 		})
 	}
 	withIdentity := func() bool { return protocol.Get() == "SFTP" && strings.TrimSpace(identity.Get()) != "" }
+	draft := func() filesystem.Connection {
+		c := filesystem.Connection{Title: title.Get(), Scheme: strings.ToLower(protocol.Get()), Host: strings.TrimSpace(host.Get()), Port: int(port.Get()), Root: root.Get(), Username: user.Get(), ReadOnly: readonly.Get()}
+		if c.Scheme == "sftp" {
+			c.KnownHosts = strings.TrimSpace(known.Get())
+			c.IdentityFile = strings.TrimSpace(identity.Get())
+		}
+		if c.Scheme == "ftps" {
+			c.Implicit = implicit.Get()
+		}
+		return c
+	}
+	secretHint := func() string {
+		if previous.CredentialRef == "" {
+			return "可选"
+		}
+		if !previous.SameLogin(draft()) {
+			return "登录信息已变更，请重新填写"
+		}
+		if forget.Get() {
+			return "保存时清除已存凭据"
+		}
+		return "留空沿用已存凭据"
+	}
 	ui.ScrollView().Style(s.MinHeight(0), s.Padding(4, 8)).Children(func() {
 		ui.Form(func() {
 			ui.Field("连接名称", func() { ui.TextInput(title).Label("远程连接名称").Focus() })
 			ui.Field("协议", func() {
-				ui.Select(protocol, []string{"SFTP", "WebDAVS", "WebDAV", "FTPS", "FTP"}).Label("连接协议")
+				ui.Select(protocol, protocols).Label("连接协议")
 			})
 			ui.Field("服务器", func() { ui.TextInput(host).Placeholder("主机名或 IP").Label("服务器地址") })
 			ui.Field("端口", func() { ui.NumberInput(port, 1, 65535, 1).Label("端口") })
@@ -120,12 +191,17 @@ func (a *desktop) remoteForm(parent *mygo.Window, panel ui.Element, home string,
 				fileField("已知主机", "已知主机文件", known)
 			})
 			ui.Show(withIdentity, func() {
-				ui.Field("密钥口令", func() { ui.TextInput(passphrase).Password(true).Placeholder("可选").Label("密钥口令") })
+				ui.Field("密钥口令", func() { ui.TextInput(passphrase).Password(true).Placeholder(secretHint).Label("密钥口令") })
 			}, func() {
-				ui.Field("密码", func() { ui.TextInput(secret).Password(true).Label("密码") })
+				ui.Field("密码", func() { ui.TextInput(secret).Password(true).Placeholder(secretHint).Label("密码") })
 			})
+			if previous.CredentialRef != "" {
+				ui.Show(func() bool { return previous.SameLogin(draft()) && secret.Get() == "" && passphrase.Get() == "" }, func() {
+					ui.Field("清除凭据", func() { ui.Switch(forget, "").Label("清除已存凭据") })
+				})
+			}
 			ui.Show(func() bool { return protocol.Get() == "FTPS" }, func() { ui.Field("隐式 TLS", func() { ui.Switch(implicit, "") }) })
-			ui.Field("只读", func() { ui.Switch(readonly, "") })
+			ui.Field("只读", func() { ui.Switch(readonly, "").Label("只读连接") })
 		}).Disabled(busy)
 	})
 	ui.Show(func() bool { return problem.Get() != "" }, func() { ui.Text(problem).Style(s.TextColor(s.Palette.Danger)) })
@@ -136,31 +212,25 @@ func (a *desktop) remoteForm(parent *mygo.Window, panel ui.Element, home string,
 		ui.PrimaryButton("保存连接").Disabled(func() bool {
 			return busy.Get() || strings.TrimSpace(title.Get()) == "" || strings.TrimSpace(host.Get()) == ""
 		}).OnClick(func() {
-			c := filesystem.Connection{Title: title.Peek(), Scheme: strings.ToLower(protocol.Peek()), Host: host.Peek(), Port: int(port.Peek()), Root: root.Peek(), Username: user.Peek(), ReadOnly: readonly.Peek()}
-			if c.Scheme == "sftp" {
-				c.KnownHosts = strings.TrimSpace(known.Peek())
-				c.IdentityFile = strings.TrimSpace(identity.Peek())
-			}
-			if c.Scheme == "ftps" {
-				c.Implicit = implicit.Peek()
-			}
+			c := draft()
+			forgetPassword := forget.Peek()
 			password := secret.Peek()
 			if c.IdentityFile != "" {
 				password = passphrase.Peek()
 			}
 			busy.Set(true)
 			go func() {
-				uri, err := a.saveConnection(life, c, password)
+				uri, err := a.storeConnection(life, previous, c, password, forgetPassword)
 				ctx.Post(func() {
 					if life.Err() != nil {
 						return
 					}
 					busy.Set(false)
-					if err != nil {
+					if err != nil && uri.Scheme() == "" {
 						problem.Set(err.Error())
 						return
 					}
-					added(uri)
+					saved(uri, err)
 				})
 			}()
 		})
@@ -248,6 +318,10 @@ func sshHostPicker(panel ui.Element, home string, apply func(filesystem.Connecti
 }
 
 func (a *desktop) saveConnection(ctx context.Context, c filesystem.Connection, password string) (base.URI, error) {
+	return a.storeConnection(ctx, filesystem.Connection{}, c, password, false)
+}
+
+func (a *desktop) storeConnection(ctx context.Context, previous, c filesystem.Connection, password string, forget bool) (base.URI, error) {
 	if err := os.MkdirAll(a.dir, 0700); err != nil {
 		return base.URI{}, err
 	}
@@ -255,5 +329,5 @@ func (a *desktop) saveConnection(ctx context.Context, c filesystem.Connection, p
 	if err != nil {
 		return base.URI{}, err
 	}
-	return a.remote.AddConnection(ctx, a.documents.Resources, config, c, password)
+	return a.remote.SaveConnection(ctx, a.documents.Resources, config, previous, c, password, forget)
 }

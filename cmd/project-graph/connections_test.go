@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
@@ -12,11 +13,138 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/graphif/project-graph/builtin/filesystem"
 	"github.com/graphif/project-graph/internal/base"
 	p "github.com/graphif/project-graph/internal/platform"
+	r "github.com/graphif/project-graph/internal/platform/resources"
 	"github.com/graphif/project-graph/internal/testserver"
 	"golang.org/x/crypto/ssh"
 )
+
+func TestRemoteSidebarActions(t *testing.T) {
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	app, err := newDesktop(dir)
+	check(err)
+	host, port, known := testserver.SFTP(t)
+	profile := filesystem.Connection{Title: "office", Scheme: "sftp", Host: host, Port: port, Username: "test", KnownHosts: known}
+	first, err := app.saveConnection(t.Context(), profile, "")
+	check(err)
+	profile.Title, profile.ReadOnly = "vault", true
+	second, err := app.saveConnection(t.Context(), profile, "")
+	check(err)
+	file, err := base.NewURI(first.Scheme(), first.Authority(), "/示例.prg")
+	check(err)
+	_, err = app.documents.Resources.Write(t.Context(), file, bytes.NewBufferString("data"), r.Options{CreateOnly: true})
+	check(err)
+	win, release, err := app.window()
+	check(err)
+	defer release()
+	tt := ui.NewTester(win.Show, 1100, 780)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	wait := func(label string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for !tt.HasText(label) {
+			tt.Frame()
+			if time.Now().After(deadline) {
+				t.Fatalf("waiting for %q: %v", label, tt.Texts())
+			}
+		}
+		tt.Advance(time.Second)
+	}
+	menu := func(name, action string) {
+		t.Helper()
+		check(tt.RightClick(name))
+		tt.Advance(time.Second)
+		for _, label := range []string{"编辑连接", "删除连接"} {
+			if _, ok := tt.AccessByRole(ui.RoleMenuItem, label); !ok {
+				t.Fatalf("%s: %v", label, tt.Texts())
+			}
+		}
+		check(tt.Click(action))
+		tt.Advance(time.Second)
+	}
+	win.Execute(p.Action{Command: "prg:file.location"})
+	wait("示例.prg")
+	menu("vault", "编辑连接")
+	for field, expected := range map[string]string{"远程连接名称": "vault", "服务器地址": host, "登录用户名": "test", "已知主机文件": known} {
+		check(tt.Focus(field))
+		if tt.TextInputState().Text != expected {
+			t.Fatalf("%s: %v", field, tt.TextInputState())
+		}
+	}
+	check(tt.Focus("远程连接名称"))
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("office")
+	check(tt.Click("保存连接"))
+	wait("连接名称已存在")
+	check(tt.Focus("远程连接名称"))
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("归档")
+	check(tt.Click("保存连接"))
+	wait("归档")
+	wait("示例.prg")
+	if value, ok := app.remote.Connection(second); !ok || value.Title != "归档" || !value.ReadOnly || tt.HasExactText("vault") {
+		t.Fatal(value, tt.Texts())
+	}
+	check(tt.Click("后退"))
+	wait("示例.prg")
+	check(tt.Click("取消"))
+	tt.Advance(time.Second)
+	win.Execute(p.Action{Command: "prg:file.save-to-location"})
+	wait("示例.prg")
+	menu("归档", "删除连接")
+	wait("删除连接「归档」")
+	check(tt.Click("取消"))
+	tt.Advance(time.Second)
+	if _, ok := app.remote.Connection(second); !ok {
+		t.Fatal("cancel removed connection")
+	}
+	menu("归档", "删除连接")
+	check(tt.Click("确认删除"))
+	deadline := time.Now().Add(5 * time.Second)
+	for tt.HasExactText("归档") {
+		tt.Frame()
+		if time.Now().After(deadline) {
+			t.Fatal(tt.Texts())
+		}
+	}
+	check(tt.Click("取消"))
+	tt.Advance(time.Second)
+	again, err := newDesktop(dir)
+	check(err)
+	if places := again.documents.Resources.Locations(); len(places) != 1 || places[0].Root != first {
+		t.Fatal(places)
+	}
+	win.Execute(p.Action{Command: "prg:file.export-remote"})
+	wait("示例.prg")
+	menu("office", "删除连接")
+	check(tt.Click("确认删除"))
+	wait("尚未保存远程连接")
+	again, err = newDesktop(dir)
+	check(err)
+	if len(again.documents.Resources.Locations()) != 0 {
+		t.Fatal("removed connection persisted")
+	}
+	profile.Title, profile.ReadOnly = "office", false
+	_, err = again.saveConnection(t.Context(), profile, "")
+	check(err)
+	items, err := again.documents.Resources.List(t.Context(), first)
+	check(err)
+	if len(items) != 1 || items[0].URI != file {
+		t.Fatal("lost remote file", items)
+	}
+	if writes := tt.OwnedWrites(); len(writes) > 0 {
+		t.Fatal(writes)
+	}
+}
 
 func TestImportSSHConnection(t *testing.T) {
 	check := func(err error) {
@@ -31,8 +159,8 @@ func TestImportSSHConnection(t *testing.T) {
 	win, release, err := app.window()
 	check(err)
 	defer release()
-	win.Setup.NewRemote = func(parent *mygo.Window, panel ui.Element, added func(base.URI), dismiss func()) {
-		app.remoteForm(parent, panel, home, added, dismiss)
+	win.Setup.NewRemote = func(parent *mygo.Window, panel ui.Element, added func(base.URI, error), dismiss func()) {
+		app.remoteForm(parent, panel, home, filesystem.Connection{}, added, dismiss)
 	}
 	tt := ui.NewTester(win.Show, 1024, 680)
 	defer tt.Close()

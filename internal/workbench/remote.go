@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"path"
 	"slices"
@@ -17,6 +18,13 @@ import (
 )
 
 type RemoteAction int
+
+type RemoteForm func(*mygo.Window, ui.Element, func(base.URI, error), func())
+
+type RemoteActions struct {
+	Edit   RemoteForm
+	Delete func(context.Context) error
+}
 
 const (
 	RemoteOpen RemoteAction = iota
@@ -124,9 +132,47 @@ func (b *remotePicker) visit(dir r.URI) {
 	}
 	b.navigate(dir)
 }
+
+func (b *remotePicker) reloadPlaces(places *ui.Signal[[]r.Location], changed, saved r.URI) {
+	b.places = b.owner.Documents.Resources.Locations()
+	places.Set(b.places)
+	current := b.dir.Peek()
+	index := b.index.Peek()
+	kept := b.history[:0]
+	for i, dir := range b.history {
+		if _, ok := b.place(dir); ok && !samePlace(dir, changed) {
+			kept = append(kept, dir)
+		} else if i <= b.index.Peek() {
+			index--
+		}
+	}
+	b.history = kept
+	b.index.Set(index)
+	if saved.Scheme() != "" {
+		if changed == current {
+			b.dir.Set(r.URI{})
+		}
+		b.visit(saved)
+		return
+	}
+	if _, ok := b.place(current); ok {
+		return
+	}
+	if len(kept) > 0 {
+		b.index.Set(max(0, index))
+		b.navigate(kept[b.index.Peek()])
+		return
+	}
+	if len(b.places) > 0 {
+		b.visit(b.places[0].Root)
+		return
+	}
+	b.navigate(r.URI{})
+}
+
 func (b *remotePicker) navigate(dir r.URI) {
 	place, ok := b.place(dir)
-	if !ok {
+	if !ok && dir.Scheme() != "" {
 		b.problem.Set("请选择已保存的远程连接")
 		return
 	}
@@ -288,7 +334,7 @@ func (b *remotePicker) addressBar() {
 	ui.Row().Style(s.Padding(12, 16), s.Gap(10), s.Align(s.Center)).Children(func() {
 		ui.Toolbar(func() {
 			m.Button("后退", "back", true, func() { b.move(-1) }).Disabled(func() bool { return b.index.Get() <= 0 })
-			m.Button("前进", "next", true, func() { b.move(1) }).Disabled(func() bool { return b.index.Get()+1 >= len(b.history) })
+			m.Button("前进", "next", true, func() { b.move(1) }).Disabled(func() bool { b.generation.Get(); return b.index.Get()+1 >= len(b.history) })
 			m.Button("上一级", "up", true, func() { b.goPath(path.Dir(b.dir.Peek().Path())) }).Disabled(func() bool { return b.dir.Get().Path() == "/" || b.dir.Get().Scheme() == "" })
 		}).Label("文件夹导航")
 		ui.Show(b.editing, func() {
@@ -306,7 +352,8 @@ func (b *remotePicker) addressBar() {
 		}, func() {
 			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Height(34), s.Gap(8), s.Background(s.Palette.Background), s.BorderColor(s.Palette.Border), s.BorderWidth(1), s.Radius(7), s.Padding(0, 4, 0, 10)).Children(func() {
 				ui.Icon(m.Icon("folder"))
-				ui.DynamicOn(b.dir.Get, func(dir r.URI) {
+				ui.DynamicOn(b.generation.Get, func(_ int) {
+					dir := b.dir.Peek()
 					place, ok := b.place(dir)
 					if !ok {
 						ui.Spacer()
@@ -403,20 +450,62 @@ func (b *remotePicker) show() {
 			return s.Background(s.Palette.Background)
 		}))
 	}
+	life, cancel := context.WithCancel(b.owner.lifetime)
+	ui.OnCleanup(cancel)
 	add := ui.NewSignal(false)
 	places := ui.NewSignalFunc(b.places, slices.Equal[[]r.Location])
 	var sidebarOptions ui.SidebarSectionOptions
 	if configure := b.owner.Setup.NewRemote; configure != nil {
 		sidebarOptions.Action = &ui.SidebarAction{Icon: m.Icon("plus"), Label: "添加远程", OnClick: func() { add.Set(true) }}
 		ui.Dialog(add, func(panel ui.Element) {
-			configure(b.native, panel, func(root r.URI) {
-				b.places = b.owner.Documents.Resources.Locations()
-				places.Set(b.places)
+			configure(b.native, panel, func(root r.URI, warning error) {
 				add.Set(false)
-				b.visit(root)
+				b.reloadPlaces(places, r.URI{}, root)
+				if warning != nil {
+					b.problem.Set(warning.Error())
+				}
 			}, func() { add.Set(false) })
 		})
 	}
+	type management struct {
+		place   r.Location
+		actions RemoteActions
+	}
+	edit := ui.NewSignal[*management](nil)
+	ui.DialogFor(edit, func(item *management, panel ui.Element) {
+		item.actions.Edit(b.native, panel, func(root r.URI, warning error) {
+			edit.Set(nil)
+			b.reloadPlaces(places, item.place.Root, root)
+			if warning != nil {
+				b.problem.Set(warning.Error())
+			}
+		}, func() { edit.Set(nil) })
+	})
+	askDelete := ui.NewSignal(false)
+	removing := ui.NewSignal(false)
+	var pending management
+	ui.AlertDialog(askDelete, func() string { return "删除连接「" + pending.place.Title + "」？" }, "仅移除已保存的连接和凭据，远程文件会保留。",
+		ui.AlertButton{Label: "取消"},
+		ui.AlertButton{Label: "确认删除", Destructive: true, OnClick: func() {
+			item := pending
+			removing.Set(true)
+			go func() {
+				err := item.actions.Delete(life)
+				ctx.Post(func() {
+					if life.Err() != nil {
+						return
+					}
+					removing.Set(false)
+					if err == nil || b.owner.Setup.ManageRemote(item.place.Root).Delete == nil {
+						b.reloadPlaces(places, item.place.Root, r.URI{})
+					}
+					if err != nil {
+						b.problem.Set(err.Error())
+					}
+				})
+			}()
+		}},
+	)
 	ui.Shortcut(ui.Cmd, ui.KeyL, b.edit)
 	ui.Shortcut(ui.Alt, ui.KeyLeft, func() { b.move(-1) })
 	ui.Shortcut(ui.Alt, ui.KeyRight, func() { b.move(1) })
@@ -449,11 +538,28 @@ func (b *remotePicker) show() {
 			ui.Sidebar(b.sidebar, func() {
 				ui.SidebarSectionWith("已保存的远程", nil, sidebarOptions, func() {
 					ui.For(places, func(place r.Location) string { return place.Root.String() }, func(place r.Location) {
-						ui.SidebarItem(place.Root.String(), m.Icon("server"), place.Title).Children(func() {
+						row := ui.SidebarItem(place.Root.String(), m.Icon("server"), place.Title).Children(func() {
 							if place.ReadOnly {
 								ui.Icon(m.Icon("lock")).Label("只读")
 							}
 						})
+						if manage := b.owner.Setup.ManageRemote; manage != nil {
+							row.PopoverMenu(func(menu *ui.Menu) {
+								item := management{place, manage(place.Root)}
+								modify, err := mygo.NewMenuIconSVG(m.Icon("pencil"), true)
+								if err != nil {
+									b.problem.Set(err.Error())
+									return
+								}
+								trash, err := mygo.NewMenuIconSVG(m.Icon("trash"), true)
+								if err != nil {
+									b.problem.Set(err.Error())
+									return
+								}
+								menu.Item("编辑连接").Icon(modify).Disabled(item.actions.Edit == nil || removing.Get()).OnClick(func() { edit.Set(&item) })
+								menu.Item("删除连接").Icon(trash).Danger().Disabled(item.actions.Delete == nil || removing.Get()).OnClick(func() { pending = item; askDelete.Set(true) })
+							})
+						}
 					})
 				})
 			}).Label("远程连接").Style(s.Width(208), s.Height(s.Fill), s.Dynamic(func() s.Attr {

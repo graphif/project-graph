@@ -269,6 +269,10 @@ func (m *Remote) Write(ctx context.Context, u r.URI, data io.Reader, opt r.Optio
 	if err != nil {
 		return r.Info{}, err
 	}
+	// The connection may have been edited since the service resolved the URI.
+	if err := opt.CheckKey(r.Key(c.Scheme, c.identity(name))); err != nil {
+		return r.Info{}, err
+	}
 	if c.ReadOnly {
 		return r.Info{}, r.ErrReadOnly
 	}

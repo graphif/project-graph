@@ -44,10 +44,21 @@ type Location struct {
 	ReadOnly bool
 }
 type Options struct {
+	ExpectedKey string
 	Expected    string
 	CreateOnly  bool
 	ContentType string
 }
+
+func (o Options) CheckKey(key string) error {
+	if o.ExpectedKey != "" && o.ExpectedKey != key {
+		return fmt.Errorf("保存位置已改变，请重新选择目标文件")
+	}
+	return nil
+}
+
+func Key(scheme, identity string) string { return scheme + ":" + identity }
+
 type Provider interface {
 	Identity(URI) (string, error)
 	Name(URI) string
@@ -127,7 +138,7 @@ func (s *Service) Lookup(u URI) (Resource, error) {
 	if k == "" {
 		return Resource{}, fmt.Errorf("资源缺少规范地址")
 	}
-	return Resource{Registration: *r, URI: u, Key: r.Scheme + ":" + k, Title: r.Provider.Name(u)}, nil
+	return Resource{Registration: *r, URI: u, Key: Key(r.Scheme, k), Title: r.Provider.Name(u)}, nil
 }
 func (s *Service) Locations() []Location {
 	var result []Location
@@ -190,6 +201,9 @@ func (s *Service) Write(ctx context.Context, u URI, data io.Reader, opt Options)
 	}
 	r, err := s.Lookup(u)
 	if err != nil {
+		return Info{}, err
+	}
+	if err := opt.CheckKey(r.Key); err != nil {
 		return Info{}, err
 	}
 	caps, err := r.Provider.Capabilities(ctx, r.URI)

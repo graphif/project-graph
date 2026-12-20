@@ -28,7 +28,8 @@ type Setup struct {
 	ToolbarMenus             map[p.ID]p.ID
 	LocalURI                 func(string) (base.URI, error)
 	NewWindow                func()
-	NewRemote                func(*mygo.Window, ui.Element, func(base.URI), func())
+	NewRemote                RemoteForm
+	ManageRemote             func(base.URI) RemoteActions
 	Persist                  func(Options) error
 	Example                  fs.FS
 	Package                  func(string) (fs.FS, func() error, error)
