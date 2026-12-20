@@ -111,15 +111,7 @@ func (d *painter) paint(p *ui.Painter, b ui.Rect) {
 		}
 		if gest.Button == 1 {
 			if plan, err := v.Preview(); err == nil && plan != nil {
-				edge, _, err := v.Instantiate(g.ID(plan.Action.Args["preset"]), plan.At, "")
-				router, ok := v.Catalog.Render.Routers.Get(v.Pipeline.Config.Router)
-				if err == nil && ok {
-					for _, id := range plan.From {
-						path := router(edge, v.Scene.Bounds(id).Center(), plan.At, r.Full, nil)
-						d.line(path, 2, s.Palette.Accent, false)
-					}
-					d.flush()
-				}
+				d.previewRelation(plan)
 			}
 		}
 	}
@@ -129,6 +121,37 @@ func (d *painter) paint(p *ui.Painter, b ui.Rect) {
 	}
 	d.drawHandles()
 	d.brush = nil
+}
+func (d *painter) previewRelation(plan *e.Plan) {
+	v := d.stage.View
+	router, _ := v.Catalog.Render.Routers.Get(v.Pipeline.Config.Router)
+	var target g.Object
+	if node := v.Scene.Nodes.Get(plan.To); node != nil {
+		target = node.Object
+	} else {
+		var err error
+		target, _, err = v.Instantiate(g.ID(plan.Action.Args["targetPreset"]), plan.At, plan.Parent)
+		if err != nil {
+			return
+		}
+	}
+	box := d.rect(target.Bounds)
+	d.brush.Border(box, s.Palette.Accent.Alpha(.72), 2, min(12*d.zoom, box.H/2))
+	for _, id := range plan.From {
+		source := v.Scene.Nodes.Get(id)
+		if source == nil {
+			continue
+		}
+		edge, err := v.Relation(g.ID(plan.Action.Args["preset"]), plan, source.Object, target)
+		if err != nil {
+			continue
+		}
+		path := v.Scene.RouteBetween(edge, source.Object, target, router, r.Full, nil)
+		if len(path) > 1 {
+			d.line(path, max(1, 2*d.zoom), s.Palette.Accent, true)
+		}
+	}
+	d.flush()
 }
 func (d *painter) drawHandles() {
 	v := d.stage.View

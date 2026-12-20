@@ -37,6 +37,14 @@ type Preset struct {
 	Extensions []string
 	AssetKey   string
 	Image      bool
+	Trace      func(*View, *Plan, []Point) g.Props
+}
+
+type Behavior struct {
+	FreeEndpoints    bool `json:"freeEndpoints,omitempty"`
+	FreeNewEndpoints bool `json:"freeNewEndpoints,omitempty"`
+	DisableCut       bool `json:"disableCut,omitempty"`
+	DisableRotation  bool `json:"disableRotation,omitempty"`
 }
 type Binding struct {
 	Gesture       string
@@ -116,6 +124,8 @@ type View struct {
 	Cursor                               Point
 	Tool, Motion                         ID
 	Rules                                []Binding
+	Behavior                             Behavior
+	PresetDefaults                       map[ID]g.Props
 	Gesture                              *Gesture
 	Guide                                *Guide
 	Active                               Interaction

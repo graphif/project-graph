@@ -125,12 +125,19 @@ func commands(c *e.Catalog, group *p.Group) error {
 	register("prg:tree.direction-up", "向上创建分支", "up", "prg:keyboard-only && prg:selection.connectable > 0", false, func(_ context.Context, in p.Invocation, _ p.Args) error { e.From(in).View.Direction = "up"; return nil })
 	register("prg:tree.layout-down", "子树向下排列", "tree", "prg:selection.connectable > 0", true, tree)
 	register("prg:layout.align-bottom", "底对齐", "align", "prg:selection.alignable >= 2", true, align)
-	register("prg:edge.endpoint-down", "端点向下", "down", "prg:selection.adjustable-edges > 0", true, each(e.Adjustable, func(o *g.Object, args p.Args) error {
-		delete(o.Properties, "sourcePort")
-		delete(o.Properties, "targetPort")
-		o.Properties.Set("endpoint", "down")
-		return nil
-	}))
+	for _, option := range PortOptions {
+		for i, label := range []string{"起点", "终点", "连线"} {
+			register(PortCommand(i, option.Side), label+option.Label, option.Icon, "prg:selection.adjustable-edges > 0", true, each(e.Adjustable, func(o *g.Object, _ p.Args) error {
+				if i < 2 {
+					setPort(o.Properties, i, option.Side)
+				} else {
+					setPort(o.Properties, 0, option.Side)
+					setPort(o.Properties, 1, opposite(option.Side))
+				}
+				return nil
+			}))
+		}
+	}
 	register("prg:text.toggle-width", "切换自动宽度", "width", "prg:selection.width-mode > 0", true, each(e.WidthMode, func(o *g.Object, args p.Args) error {
 		if o.Properties.Number("width", 0) > 0 {
 			delete(o.Properties, "width")
@@ -148,14 +155,16 @@ func commands(c *e.Catalog, group *p.Group) error {
 	register("prg:graph.edge.reverse", "反转方向", "reverse", "prg:selection.edges > 0", true, each(e.Styleable, func(o *g.Object, args p.Args) error {
 		if len(o.Ends) == 2 {
 			slices.Reverse(o.Ends)
-			source, target := o.Properties["sourcePort"], o.Properties["targetPort"]
-			delete(o.Properties, "sourcePort")
-			delete(o.Properties, "targetPort")
-			if source != nil {
-				o.Properties["targetPort"] = source
-			}
-			if target != nil {
-				o.Properties["sourcePort"] = target
+			for _, keys := range [][2]string{portKeys, anchorKeys} {
+				source, target := o.Properties[keys[0]], o.Properties[keys[1]]
+				delete(o.Properties, keys[0])
+				delete(o.Properties, keys[1])
+				if source != nil {
+					o.Properties[keys[1]] = source
+				}
+				if target != nil {
+					o.Properties[keys[0]] = target
+				}
 			}
 			if controls := Controls(*o); len(controls) > 1 {
 				slices.Reverse(controls)
@@ -187,6 +196,17 @@ func commands(c *e.Catalog, group *p.Group) error {
 		key := args["key"]
 		if key == "" {
 			return fmt.Errorf("缺少属性名")
+		}
+		if len(o.Ends) == 2 {
+			if i := slices.Index(portKeys[:], key); i >= 0 {
+				setPort(o.Properties, i, "auto")
+			}
+			if key == "endpoint" {
+				for i := range portKeys {
+					delete(o.Properties, portKeys[i])
+					delete(o.Properties, anchorKeys[i])
+				}
+			}
 		}
 		if args["remove"] == "true" {
 			delete(o.Properties, key)
@@ -221,6 +241,7 @@ func commands(c *e.Catalog, group *p.Group) error {
 		{"t t t", "prg:text.toggle-width", "", false}, {"w", "prg:camera.move-up", "", true}, {"w w", "prg:tree.direction-up", "", false},
 		{"mod+g", "prg:section.group", "", false}, {"mod+shift+g", "prg:section.ungroup", "", false},
 		{"2 2", "prg:layout.align-bottom", "down", false}, {"2 2", "prg:edge.endpoint-down", "down", false}, {"t 2 2", "prg:tree.layout-down", "", false},
+		{"8 8", "prg:edge.endpoint-up", "", false}, {"4 4", "prg:edge.endpoint-left", "", false}, {"6 6", "prg:edge.endpoint-right", "", false}, {"5 5", "prg:edge.endpoint-auto", "", false},
 		{"mod+z", "prg:editor.undo", "", false}, {"mod+shift+z", "prg:editor.redo", "", false}, {"mod+y", "prg:editor.redo", "", false}, {"mod+a", "prg:editor.select-all", "", false},
 		{"enter", "prg:graph.node.edit", "", false}, {"delete", "prg:editor.delete-selection", "", false}, {"f", "prg:camera.fit-selection", "", false},
 	} {
@@ -418,9 +439,6 @@ func connect(_ context.Context, in p.Invocation, args p.Args) error {
 		if !ok || !v.Catalog.Types.Can(o, e.Connectable) || o.ID == target.ID {
 			return fmt.Errorf("连接源不可用")
 		}
-		if err := validateConnection(v.Catalog.Types, t.Tx, o, target, g.Object{}); err != nil {
-			return err
-		}
 		sources = append(sources, o)
 	}
 	def, ok := v.Catalog.Presets.Get(preset)
@@ -437,14 +455,19 @@ func connect(_ context.Context, in p.Invocation, args p.Args) error {
 		}
 	}
 	for _, src := range sources {
-		link, _, err := v.Instantiate(preset, g.Point{}, "")
+		link, err := v.Relation(preset, plan, src, target)
 		if err != nil {
 			return err
 		}
-		link.Ends = []string{src.ID, target.ID}
-		link.Bounds = src.Bounds.Union(target.Bounds)
 		if link.Type == Multiple {
+			for _, member := range sources {
+				if err := validateConnection(v.Catalog.Types, t.Tx, member, target, link); err != nil {
+					return err
+				}
+			}
 			link.Ends = append(slices.Clone(plan.From), target.ID)
+		} else if err := validateConnection(v.Catalog.Types, t.Tx, src, target, link); err != nil {
+			return err
 		}
 		if err := t.Tx.Insert(link); err != nil {
 			return err

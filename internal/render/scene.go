@@ -234,6 +234,10 @@ func (s *Scene) Route(o Object, i int, router Router, level Detail, dst []Point)
 	a, b := src.Object, tgt.Object
 	a.Bounds = s.Bounds(a.ID)
 	b.Bounds = s.Bounds(b.ID)
+	return s.RouteBetween(o, a, b, router, level, dst)
+}
+
+func (s *Scene) RouteBetween(o, a, b Object, router Router, level Detail, dst []Point) []Point {
 	start, end := a.Bounds.Center(), b.Bounds.Center()
 	from, to := s.Doc.Types().Directions(o, a.Bounds, b.Bounds)
 	var ok bool
@@ -249,6 +253,7 @@ func (s *Scene) Route(o Object, i int, router Router, level Detail, dst []Point)
 			return dst
 		}
 	}
+	o, start, end = s.Doc.Types().PrepareRoute(o, a, b, start, end)
 	if router != nil {
 		return router(o, start, end, level, dst)
 	}

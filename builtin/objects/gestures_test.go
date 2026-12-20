@@ -76,7 +76,7 @@ func TestCurvedRouteAndPort(t *testing.T) {
 		t.Fatal(err)
 	}
 	path = v.Scene.Route(v.Scene.Get(line.ID).Object, 1, router, r.Full, nil)
-	if path[0].Y != a.Bounds[1]+a.Bounds[3] || path[len(path)-1].Y != b.Bounds[1]+b.Bounds[3] {
+	if path[0].Y != a.Bounds[1]+a.Bounds[3] || path[len(path)-1].Y != b.Bounds[1] {
 		t.Fatal("down ports", path)
 	}
 	v.Doc.History(false)
@@ -269,7 +269,7 @@ func TestCreateAndConnect(t *testing.T) {
 	key("2")
 	key("2")
 	s := v.Doc.Snapshot()
-	if s.Revision != revision+1 || s.Objects[0].Bounds[1] != s.Objects[1].Bounds[1] || s.Objects[4].Properties.String("endpoint") != "down" {
+	if s.Revision != revision+1 || s.Objects[0].Bounds[1] != s.Objects[1].Bounds[1] || s.Objects[4].Properties.String("sourcePort") != "down" || s.Objects[4].Properties.String("targetPort") != "up" {
 		t.Fatal(s)
 	}
 	v.Doc.History(false)

@@ -86,6 +86,41 @@ func TestWheelAfterIdle(t *testing.T) {
 	}
 }
 
+func TestNativeRightDragPath(t *testing.T) {
+	c := new(e.Catalog)
+	for _, register := range []func(*e.Catalog) (p.Release, error){objects.Register, presentation.Register} {
+		stop, err := register(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(stop)
+	}
+	v := e.New(c, g.New(c.Types))
+	defer v.Close()
+	stage := w.NewStage(v, func(err error) { t.Error(err) })
+	tt := ui.NewTester(stage.Show, 900, 600)
+	defer tt.Close()
+	a, b := ui.Point{X: 230, Y: 260}, ui.Point{X: 640, Y: 260}
+	for _, pos := range []ui.Point{a, b} {
+		tt.ClickCount(pos, 2)
+		tt.Type("节点")
+		tt.Key(0, ui.KeyEnter)
+	}
+	tt.PressButton(a, 1, 1)
+	tt.MoveTo(ui.Point{X: a.X, Y: 100})
+	tt.MoveTo(ui.Point{X: b.X, Y: 100})
+	tt.MoveTo(b)
+	plan, err := v.Preview()
+	if err != nil || plan == nil || plan.Anchors.String("sourcePort") != "up" || plan.Anchors.String("targetPort") != "up" {
+		t.Fatal("preview", plan, err)
+	}
+	tt.ReleaseButton(b, 1)
+	all := v.Doc.Snapshot().Objects
+	if len(all) != 3 || all[2].Properties.String("targetPort") != "up" || all[2].Properties.String("sourcePort") != "up" {
+		t.Fatal("right drag", all)
+	}
+}
+
 func TestNativeStage(t *testing.T) {
 	c := new(e.Catalog)
 	unload, err := objects.Register(c)

@@ -137,26 +137,27 @@ func (o *Object) UnmarshalJSON(data []byte) error {
 }
 
 type Type struct {
-	ID, Parent ID
-	Title      string
-	TextKey    string
-	Allows     func(Object, ID) bool
-	Port       func(Object, Point, bool) (Point, bool)
-	Directions func(Object, Rect, Rect) (Point, Point)
-	Envelope   func(Object, Rect) Rect
-	Resize     func(Object, Rect) (Rect, error)
-	Connect    func([]Object, Object) error
-	Interior   func(Object, Point) bool
-	Hidden     bool
-	Version    int
-	Schema     map[string]string
-	Defaults   Props
-	Caps       map[ID]bool
-	Renderer   ID
-	Hit        func(Object, Point) bool
-	Measure    func(Object) Rect
-	Check      func(Object) error
-	Migrate    map[int]func(*Object) error
+	ID, Parent   ID
+	Title        string
+	TextKey      string
+	Allows       func(Object, ID) bool
+	Port         func(Object, Point, bool) (Point, bool)
+	Directions   func(Object, Rect, Rect) (Point, Point)
+	PrepareRoute func(edge, source, target Object, start, end Point) (Object, Point, Point)
+	Envelope     func(Object, Rect) Rect
+	Resize       func(Object, Rect) (Rect, error)
+	Connect      func([]Object, Object) error
+	Interior     func(Object, Point) bool
+	Hidden       bool
+	Version      int
+	Schema       map[string]string
+	Defaults     Props
+	Caps         map[ID]bool
+	Renderer     ID
+	Hit          func(Object, Point) bool
+	Measure      func(Object) Rect
+	Check        func(Object) error
+	Migrate      map[int]func(*Object) error
 }
 
 func (t Type) clone() Type {
@@ -240,6 +241,18 @@ func (t *Types) Directions(o Object, a, b Rect) (Point, Point) {
 		return def.Directions(o, a, b)
 	}
 	return b.Center(), a.Center()
+}
+
+// Route inputs are view-local. A relation can refine its anchors and supply
+// geometry-dependent router hints without changing the document.
+func (t *Types) PrepareRoute(edge, source, target Object, start, end Point) (Object, Point, Point) {
+	t.mu.RLock()
+	def := t.resolved[edge.Type]
+	t.mu.RUnlock()
+	if def.Version == edge.Version && def.PrepareRoute != nil {
+		return def.PrepareRoute(edge, source, target, start, end)
+	}
+	return edge, start, end
 }
 func (t *Types) Envelope(o Object, bounds Rect) Rect {
 	t.mu.RLock()
@@ -387,6 +400,9 @@ func flatten(defs map[ID]*Type) (map[ID]Type, error) {
 			}
 			if d.Directions == nil {
 				d.Directions = parent.Directions
+			}
+			if d.PrepareRoute == nil {
+				d.PrepareRoute = parent.PrepareRoute
 			}
 			if d.Envelope == nil {
 				d.Envelope = parent.Envelope

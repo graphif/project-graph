@@ -98,15 +98,24 @@ func types() []g.Type {
 			o.Bounds = r
 			return measure(o), nil
 		}},
-		{ID: Point, Parent: "prg:node", Version: 1, Title: "连接点", Caps: map[g.ID]bool{e.Editable: false, e.Resizable: false}, Measure: fixed(20, 20), Hit: func(o g.Object, p g.Point) bool { return o.Bounds.Center().Sub(p).Length() <= o.Bounds[2]/2 }},
+		{ID: Point, Parent: "prg:node", Version: 1, Title: "连接点", Caps: map[g.ID]bool{e.Editable: false, e.Resizable: false}, Measure: fixed(20, 20),
+			Port: func(o g.Object, _ g.Point, _ bool) (g.Point, bool) { return o.Bounds.Center(), true },
+			Hit:  func(o g.Object, p g.Point) bool { return o.Bounds.Center().Sub(p).Length() <= o.Bounds[2]/2 }},
 		{ID: Section, Parent: "prg:node", Version: 1, Title: "分组", Caps: map[g.ID]bool{e.Container: true, "prg:collapsible": true}, Defaults: props(map[string]string{"text": "分组"}), Measure: fixed(520, 360), Interior: func(o g.Object, p g.Point) bool {
 			return !o.Properties.Flag("collapsed") && p.Y > o.Bounds[1]+48 && o.Bounds.Expand(-5).Contains(p)
 		}},
 		{ID: Ink, Parent: "prg:entity", Version: 1, Title: "画笔", Renderer: "prg:render.node", Hit: hitInk, Resize: resizeInk, Schema: map[string]string{"points": "array", "strokeWidth": "number"}},
-		{ID: "prg:association", Parent: "prg:object", Version: 1, Caps: map[g.ID]bool{e.Editable: true}, TextKey: "text", Renderer: "prg:render.edge", Directions: edgeDirections, Envelope: edgeEnvelope,
+		{ID: "prg:association", Parent: "prg:object", Version: 1, Caps: map[g.ID]bool{e.Editable: true}, TextKey: "text", Renderer: "prg:render.edge", Directions: edgeDirections, PrepareRoute: prepareRoute, Envelope: edgeEnvelope,
 			Schema: map[string]string{"text": "string", "route": "string", "arrow": "string", "strokeWidth": "number", "endpoint": "string", "sourcePort": "string", "targetPort": "string", "offset": "number", "tension": "number", "alpha": "number", "controls": "array", "textPosition": "number", "lineType": "string"}, Defaults: props(map[string]string{"route": "curve", "arrow": "end"}), Check: func(o g.Object) error {
 				if len(o.Ends) < 2 {
 					return fmt.Errorf("连线缺少端点")
+				}
+				for _, key := range []string{"sourceAnchor", "targetAnchor"} {
+					if o.Properties[key] != nil {
+						if _, ok := relativeAnchor(o.Properties, key); !ok {
+							return fmt.Errorf("端点相对位置无效")
+						}
+					}
 				}
 				if raw := o.Properties["controls"]; raw != nil {
 					var points []g.Point
@@ -168,6 +177,9 @@ func Register(c *e.Catalog) (p.Release, error) {
 			name = "spline"
 		}
 		preset := e.Preset{Type: def.ID, Title: def.Title, Relation: def.Parent == "prg:association"}
+		if def.Caps[e.Reconnectable] {
+			preset.Trace = traceAnchors
+		}
 		switch def.ID {
 		case Image:
 			preset.Extensions = []string{"png", "jpeg", "jpg", "webp", "bmp", "gif"}

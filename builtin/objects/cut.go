@@ -14,8 +14,8 @@ import (
 )
 
 // Only an empty press can turn into a cut. A right click is still a context request.
-func cutStarts(_ *e.View, gesture *e.Gesture) bool {
-	return gesture.Button == 1 && gesture.Hit == ""
+func cutStarts(v *e.View, gesture *e.Gesture) bool {
+	return !v.Behavior.DisableCut && gesture.Button == 1 && gesture.Hit == ""
 }
 
 type cutter struct {

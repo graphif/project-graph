@@ -2,6 +2,7 @@ package objects
 
 import (
 	"encoding/json"
+	"maps"
 	"math"
 
 	g "github.com/graphif/project-graph/internal/graph"
@@ -15,20 +16,64 @@ func Controls(o g.Object) []g.Point {
 	return nil
 }
 func edgeDirections(o g.Object, a, b g.Rect) (g.Point, g.Point) {
+	p := o.Properties
+	source, target := p.String("sourcePort"), p.String("targetPort")
+	if source == "" && target == "" && p.String("endpoint") == "down" {
+		source, target = "down", "down"
+	}
 	start, end := a.Center(), b.Center()
-	if o.Properties.String("sourcePort") != "" || o.Properties.String("targetPort") != "" {
-		return portDirection(o.Properties.String("sourcePort"), start, end), portDirection(o.Properties.String("targetPort"), end, start)
-	}
-	if o.Properties.String("endpoint") == "down" {
-		return start.Add(g.Point{Y: 1}), end.Add(g.Point{Y: 1})
-	}
-	if o.Properties.String("route") == "spline" {
+	from, to := anchorReference(p, 1, b, target), anchorReference(p, 0, a, source)
+	if p.String("route") == "spline" {
 		if points := Controls(o); len(points) > 0 {
-			return points[0], points[len(points)-1]
+			from, to = points[0], points[len(points)-1]
 		}
 	}
-	return end, start
+	return portDirection(source, start, from), portDirection(target, end, to)
 }
+
+func anchorReference(p g.Props, index int, box g.Rect, side string) g.Point {
+	if exact, ok := anchorAt(p, index, box); ok {
+		return exact
+	}
+	center := box.Center()
+	dir := portDirection(side, g.Point{}, g.Point{})
+	return center.Add(g.Point{X: .49 * dir.X * box[2], Y: .49 * dir.Y * box[3]})
+}
+
+// Resolve the normal of automatic rectangle ports on the current frame only.
+// Moving either node can change which side the center line intersects.
+func prepareRoute(edge, source, target g.Object, start, end g.Point) (g.Object, g.Point, g.Point) {
+	p := edge.Properties
+	points := [2]g.Point{start, end}
+	route := p.String("route")
+	copied := false
+	for i, node := range [2]g.Object{source, target} {
+		if preciseAnchor(node.Type) {
+			if exact, ok := anchorAt(p, i, node.Bounds); ok {
+				points[i] = exact
+				continue
+			}
+		}
+		if node.Type == Point || route != "curve" && route != "orthogonal" {
+			continue
+		}
+		dir := p.String(portKeys[i])
+		if dir != "" && dir != "auto" {
+			continue
+		}
+		center := node.Bounds.Center()
+		normal := crossingSide(node.Bounds, center, center.Add(points[i].Sub(center).Mul(2)))
+		if normal != "" {
+			if !copied {
+				edge.Properties = maps.Clone(p)
+				copied = true
+			}
+			edge.Properties.Set(portKeys[i], normal)
+		}
+	}
+	return edge, points[0], points[1]
+}
+
 func portDirection(direction string, center, fallback g.Point) g.Point {
 	switch direction {
 	case "up":
@@ -55,8 +100,10 @@ func edgeEnvelope(o g.Object, box g.Rect) g.Rect {
 		}
 		return box.Expand(max(box[2], box[3]) * .25)
 	}
-	if o.Properties.String("endpoint") == "down" {
-		box[3] += max(40, box[3]/2)
+	// Two parallel, outward normals can put the middle of the curve
+	// three eighths of a chord beyond the nodes' bounding box.
+	if side := o.Properties.String("sourcePort"); side != "" && side == o.Properties.String("targetPort") {
+		return box.Expand(.25 * math.Hypot(box[2], box[3]))
 	}
 	return box
 }

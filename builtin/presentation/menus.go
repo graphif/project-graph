@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/graphif/project-graph/builtin/objects"
 	"github.com/graphif/project-graph/internal/base"
 	e "github.com/graphif/project-graph/internal/editor"
 	p "github.com/graphif/project-graph/internal/platform"
@@ -200,6 +201,25 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		return nil, err
 	}
 	group.Add(stop)
+	for i, name := range []string{"起点位置", "终点位置", "连线方向"} {
+		id := []p.ID{"prg:menu.source-port", "prg:menu.target-port", "prg:menu.edge-direction"}[i]
+		sub := m.Definition{Surface: m.Popup, Title: name, Icon: "route"}
+		for _, side := range objects.PortOptions {
+			sub.Items = append(sub.Items, objects.PortCommand(i, side.Side))
+		}
+		stop, err = menus.Menus.Register("prg", id, sub)
+		if err != nil {
+			group.Close()
+			return nil, err
+		}
+		group.Add(stop)
+		stop, err = menus.Entries.Register("prg", id, m.Entry{ID: id, Submenu: id, Icon: sub.Icon, Title: name, When: "prg:selection.adjustable-edges > 0"})
+		if err != nil {
+			group.Close()
+			return nil, err
+		}
+		group.Add(stop)
+	}
 	var bar []p.ID
 	for _, def := range []struct {
 		id          p.ID
@@ -208,7 +228,7 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 	}{
 		{"prg:menu.file", "文件", "file", []p.ID{"prg:file.new", "prg:file.open", "prg:file.location", "prg:file.save", "prg:file.save-as", "prg:file.save-to-location", "prg:file.export", "prg:file.export-remote", "prg:recent"}},
 		{"prg:menu.edit", "编辑", "pencil", []p.ID{"prg:editor.undo", "prg:editor.redo", "prg:editor.copy", "prg:editor.paste", "prg:editor.select-all", "prg:graph.node.edit", "prg:workbench.properties", "prg:graph.toggle-lock", "prg:editor.delete-selection", "prg:workbench.search"}},
-		{"prg:menu.graph", "图形", "layers", []p.ID{"prg:workbench.create", "prg:object.create", "prg:relation.create", "prg:layout.align-bottom", "prg:tree.layout-down", "prg:text.toggle-width", "prg:graph.edge.reverse", "prg:section.group", "prg:section.ungroup", "prg:section.collapse", "prg:red", "prg:blue"}},
+		{"prg:menu.graph", "图形", "layers", []p.ID{"prg:workbench.create", "prg:object.create", "prg:relation.create", "prg:layout.align-bottom", "prg:tree.layout-down", "prg:text.toggle-width", "prg:graph.edge.reverse", "prg:menu.edge-direction", "prg:menu.source-port", "prg:menu.target-port", "prg:section.group", "prg:section.ungroup", "prg:section.collapse", "prg:red", "prg:blue"}},
 		{"prg:menu.view", "视图", "window", []p.ID{"prg:workbench.commands", "prg:camera.fit-selection", "prg:camera.reset", "prg:workbench.pen", "prg:workbench.split", "prg:workbench.new-window", "prg:workbench.settings"}},
 	} {
 		stop, err = menus.Menus.Register("prg", def.id, m.Definition{Surface: m.Bar, Title: def.title, Items: def.items})
@@ -230,7 +250,7 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		"prg:menu.save":   {Title: "保存方式", Surface: m.Popup, Items: []p.ID{"prg:file.save-as", "prg:file.save-to-location", "prg:file.export", "prg:file.export-remote"}},
 		win.Setup.TabMenu: {Surface: m.Popup, Items: []p.ID{"prg:file.save", "prg:file.save-as", "prg:file.save-to-location", "prg:file.export", "prg:file.export-remote", "prg:workbench.split", "prg:file.close"}},
 		win.Setup.Bar:     {Surface: m.Bar, Items: bar},
-		win.Setup.Popup:   {Surface: m.Popup, Items: []p.ID{"prg:object.create", "prg:workbench.open-content", "prg:graph.node.edit", "prg:workbench.properties", "prg:graph.toggle-lock", "prg:editor.copy", "prg:editor.paste", "prg:layout.align-bottom", "prg:tree.layout-down", "prg:menu.graph", "prg:editor.delete-selection", "prg:camera.fit-selection"}},
+		win.Setup.Popup:   {Surface: m.Popup, Items: []p.ID{"prg:object.create", "prg:workbench.open-content", "prg:graph.node.edit", "prg:workbench.properties", "prg:menu.source-port", "prg:menu.target-port", "prg:graph.toggle-lock", "prg:editor.copy", "prg:editor.paste", "prg:layout.align-bottom", "prg:tree.layout-down", "prg:menu.graph", "prg:editor.delete-selection", "prg:camera.fit-selection"}},
 		win.Setup.Pie:     {Surface: m.Pie, Radius: 146, Items: []p.ID{"prg:object.create", "prg:red", "prg:graph.node.edit", "prg:blue", "prg:layout.align-bottom", "prg:editor.delete-selection", "prg:editor.undo", "prg:camera.fit-selection"}},
 	} {
 		stop, err = menus.Menus.Register("prg", id, menu)

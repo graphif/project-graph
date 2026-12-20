@@ -16,16 +16,18 @@ import (
 )
 
 type Options struct {
-	Profile  p.ID        `json:"profile,omitempty"`
-	Theme    string      `json:"theme"`
-	Policy   p.ID        `json:"lod"`
-	Grid     bool        `json:"grid"`
-	Keyboard bool        `json:"keyboard"`
-	Reduced  bool        `json:"reducedMotion"`
-	Timeout  int         `json:"timeoutMs"`
-	Keys     []p.Binding `json:"keybindings,omitempty"`
-	Rules    []e.Binding `json:"gestures,omitempty"`
-	Menus    m.Overrides `json:"menus"`
+	Profile        p.ID             `json:"profile,omitempty"`
+	Theme          string           `json:"theme"`
+	Policy         p.ID             `json:"lod"`
+	Grid           bool             `json:"grid"`
+	Keyboard       bool             `json:"keyboard"`
+	Reduced        bool             `json:"reducedMotion"`
+	Timeout        int              `json:"timeoutMs"`
+	Keys           []p.Binding      `json:"keybindings,omitempty"`
+	Rules          []e.Binding      `json:"gestures,omitempty"`
+	Behavior       e.Behavior       `json:"behavior,omitempty"`
+	PresetDefaults map[p.ID]g.Props `json:"presetDefaults,omitempty"`
+	Menus          m.Overrides      `json:"menus"`
 }
 type Tab struct {
 	Handle  *d.Handle
@@ -154,6 +156,8 @@ func (w *Workspace) apply(st *Stage) error {
 	v.KeyboardOnly = opt.Keyboard
 	v.ReduceMotion = resolved.Reduced
 	v.Rules = opt.Rules
+	v.Behavior = opt.Behavior
+	v.PresetDefaults = opt.PresetDefaults
 	st.Grid = resolved.Grid
 	c := w.Editor.Defaults
 	c.Policy = resolved.Policy

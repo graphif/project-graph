@@ -73,8 +73,7 @@ func route(o r.Object, a, b r.Point, level r.Detail, out []r.Point) []r.Point {
 	}
 	delta := b.Sub(a)
 	if kind == "orthogonal" {
-		x := (a.X + b.X) / 2
-		return append(out, r.Point{X: x, Y: a.Y}, r.Point{X: x, Y: b.Y}, b)
+		return orthogonal(out, a, b, o)
 	}
 	count := min(24, max(8, int(.55*math.Sqrt(delta.Length()))))
 	if level == r.Title {
@@ -86,18 +85,7 @@ func route(o r.Object, a, b r.Point, level r.Detail, out []r.Point) []r.Point {
 	if kind == "spline" {
 		return spline(out, a, b, o, count)
 	}
-	vertical := o.Properties.String("endpoint") == "down"
-	for i := 1; i < count; i++ {
-		t := float64(i) / float64(count)
-		u := 1 - t
-		pt := r.Point{X: a.X + delta.X*(1.5*t*u+t*t*t), Y: a.Y + delta.Y*t*t*(3-2*t)}
-		if vertical {
-			pt.X = a.X + delta.X*t*t*(3-2*t)
-			pt.Y = a.Y + delta.Y*t*t*(3-2*t) + 3*u*t*max(40, math.Abs(delta.Y)*.5)
-		}
-		out = append(out, pt)
-	}
-	return append(out, b)
+	return symmetricCurve(out, a, b, o, count)
 }
 func Register(c *e.Catalog) (p.Release, error) {
 	reg := &c.Render

@@ -114,9 +114,7 @@ func (d *reshape) Move(at g.Point) {
 				d.invalid = fmt.Errorf("此节点不能用作连接端点")
 				return
 			}
-			if id == edge.Ends[index] && gest.Handle != 0 {
-				setAnchor(&edge, index, node.Bounds, at)
-			}
+			moveAnchor(&edge, index, node.Object, at, gest.Track, !v.Behavior.FreeEndpoints || gest.Handle != 0 && id == edge.Ends[index])
 			edge.Ends[index] = id
 			edge.Bounds = v.Scene.Bounds(edge.Ends[0]).Union(v.Scene.Bounds(edge.Ends[1]))
 			if len(v.Scene.Route(edge, 1, router, r.Full, nil)) < 2 {
@@ -142,35 +140,12 @@ func (d *reshape) Move(at g.Point) {
 		base := edge.Properties.Number("offset", .18*ends[1].Sub(ends[0]).Length())
 		d.invalid = edge.Properties.Put("offset", base+(chord.X*delta.Y-chord.Y*delta.X)/chord.Length())
 	} else {
-		d.rotate(a, at)
+		if !v.Behavior.DisableRotation {
+			d.rotate(a, at)
+		}
 		return
 	}
 	d.guide.Objects[edge.ID] = edge
-}
-func setAnchor(edge *g.Object, index int, box g.Rect, at g.Point) {
-	key := []string{"sourcePort", "targetPort"}[index]
-	delta := at.Sub(box.Center())
-	x, y := delta.X/max(1, box[2]), delta.Y/max(1, box[3])
-	side := "auto"
-	if math.Max(math.Abs(x), math.Abs(y)) > .15 {
-		if math.Abs(x) > math.Abs(y) {
-			side = "right"
-			if x < 0 {
-				side = "left"
-			}
-		} else {
-			side = "down"
-			if y < 0 {
-				side = "up"
-			}
-		}
-	}
-	if edge.Properties.String("endpoint") == "down" {
-		edge.Properties.Set("sourcePort", "down")
-		edge.Properties.Set("targetPort", "down")
-	}
-	delete(edge.Properties, "endpoint")
-	edge.Properties.Set(key, side)
 }
 func (d *reshape) rotate(origin, at g.Point) {
 	v := d.view

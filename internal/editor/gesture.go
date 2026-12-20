@@ -17,6 +17,7 @@ type Gesture struct {
 	Start, At, World, Origin           Point
 	Hit, Parent                        string
 	Sources, Selection                 []string
+	Track                              []Point
 	Dragging, Pan, Resize, Extend      bool
 	Mod, Shift                         bool
 	DragTool                           ID
@@ -33,6 +34,8 @@ type Plan struct {
 	At         Point
 	Ask        bool
 	Attachment *Attachment
+	Anchors    g.Props
+	Track      []Point
 }
 type Attachment struct {
 	Name string
@@ -176,7 +179,13 @@ func (v *View) PressModified(ctx context.Context, at Point, button, clicks int, 
 		} else {
 			gest.Sources = v.sources([]string{id})
 		}
+		if len(gest.Sources) > 0 {
+			gest.Track = []Point{world}
+		}
 		return nil
+	}
+	if gest.DragTool != "" {
+		gest.Track = []Point{world}
 	}
 	if len(v.Selection) == 1 && !v.ReadOnly && gest.DragTool == "" {
 		e := v.Scene.Get(gest.Selection[0])
@@ -233,10 +242,25 @@ func (v *View) PressModified(ctx context.Context, at Point, button, clicks int, 
 	}
 	return nil
 }
+
+// Keep the current tip even between samples so release and preview use the same path.
+func (gest *Gesture) sample(world Point) {
+	n := len(gest.Track)
+	if n == 0 || gest.Track[n-1] == world {
+		return
+	}
+	if n > 1 && gest.Track[n-1].Sub(gest.Track[n-2]).Length() <= 5 {
+		gest.Track[n-1] = world
+		return
+	}
+	gest.Track = append(gest.Track, world)
+}
+
 func (v *View) Move(at Point) {
 	v.Cursor = at
 	if v.Gesture != nil {
 		v.Gesture.At = at
+		v.Gesture.sample(v.Camera.World(at))
 	}
 	if v.Active != nil {
 		if v.toolVersion != v.Catalog.Tools.Version() {
@@ -250,7 +274,6 @@ func (v *View) Move(at Point) {
 	if gest == nil {
 		return
 	}
-	gest.At = at
 	delta := at.Sub(gest.Start)
 	if !gest.Dragging && delta.Length() < 4 {
 		return
@@ -327,10 +350,32 @@ func (v *View) Preview() (*Plan, error) {
 		return nil, nil
 	}
 	plan := &Plan{Name: name, From: from, To: id, Parent: parent, At: v.Camera.World(gest.At), Action: b.Action, Ask: b.Ask}
-	if _, ok := v.Catalog.Presets.Get(ID(b.Action.Args["preset"])); !ok && !plan.Ask {
+	preset, ok := v.Catalog.Presets.Get(ID(b.Action.Args["preset"]))
+	if !ok && !plan.Ask {
 		return nil, fmt.Errorf("请重新选择创建预设")
 	}
+	if gest.Dragging {
+		if plan.Ask {
+			plan.Track = slices.Clone(gest.Track)
+		}
+		if preset.Trace != nil {
+			plan.Anchors = preset.Trace(v, plan, gest.Track)
+		}
+	}
 	return plan, nil
+}
+
+func (v *View) Relation(preset ID, plan *Plan, source, target g.Object) (g.Object, error) {
+	link, _, err := v.Instantiate(preset, Point{}, "")
+	if err != nil {
+		return g.Object{}, err
+	}
+	link.Ends = []string{source.ID, target.ID}
+	link.Bounds = source.Bounds.Union(target.Bounds)
+	if len(plan.Anchors) > 0 {
+		maps.Copy(link.Properties, plan.Anchors.Clone())
+	}
+	return link, nil
 }
 func (v *View) Create(ctx context.Context, plan *Plan) error {
 	preset, _ := v.Catalog.Presets.Get(ID(plan.Action.Args["preset"]))
@@ -340,6 +385,12 @@ func (v *View) Create(ctx context.Context, plan *Plan) error {
 		}
 		v.Ask(plan)
 		return nil
+	}
+	if len(plan.Track) > 0 {
+		plan.Anchors = nil
+		if preset.Trace != nil {
+			plan.Anchors = preset.Trace(v, plan, plan.Track)
+		}
 	}
 	in := v.Invocation("gesture")
 	From(in).Plan = plan
@@ -351,6 +402,9 @@ func (v *View) Release(ctx context.Context, at Point) (bool, error) {
 	}
 	if v.Active != nil {
 		active := v.Active
+		if v.Gesture != nil {
+			v.Gesture.sample(v.Camera.World(at))
+		}
 		v.Active = nil
 		defer func() { v.Gesture = nil; v.Guide = nil; v.Scene.Preview = nil }()
 		if v.toolVersion != v.Catalog.Tools.Version() {
@@ -452,6 +506,9 @@ func (v *View) Instantiate(preset ID, at Point, parent string) (g.Object, bool, 
 		return o, false, err
 	}
 	maps.Copy(o.Properties, def.Properties.Clone())
+	if overrides := v.PresetDefaults[preset]; len(overrides) > 0 {
+		maps.Copy(o.Properties, overrides.Clone())
+	}
 	if parent != "" && v.Catalog.Types.Can(o, Containable) {
 		e := v.Scene.Get(parent)
 		if e == nil || !v.Catalog.Types.Can(e.Object, Container) {
