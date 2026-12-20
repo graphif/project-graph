@@ -45,7 +45,7 @@ func (c *cutter) Move(end g.Point) {
 		c.candidates = v.Scene.Query(edges, area, c.candidates)
 		for _, item := range c.candidates {
 			o := item.Object
-			if !v.Catalog.Types.Can(o, "prg:cuttable") || protected(v, o) || o.Properties.Flag("isBackground") {
+			if v.Scene.Covered(o) || !v.Catalog.Types.Can(o, "prg:cuttable") || protected(v, o) || o.Properties.Flag("isBackground") {
 				continue
 			}
 			if edges {

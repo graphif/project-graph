@@ -187,6 +187,21 @@ func (w *Workspace) Validate(opt Options) error {
 	if opt.Timeout < 0 || opt.Timeout > 60000 {
 		return fmt.Errorf("序列等待时间须在 0 至 60000 毫秒之间")
 	}
+	lineBreak, submit := editKeys(opt.Behavior)
+	if !slices.Contains(enterKeys, lineBreak) || !slices.Contains(enterKeys, submit) || lineBreak == submit {
+		return fmt.Errorf("请在「文字编辑」中为换行和提交选择不同的有效按键")
+	}
+	if !slices.Contains([]string{"", "cover", "top", "none"}, opt.Canvas.GroupTitles) {
+		return fmt.Errorf("分组标题的显示方式无效")
+	}
+	for _, value := range []*float64{opt.Canvas.GroupRatio, opt.Canvas.GroupZoom, opt.Canvas.GroupOpacity, opt.Canvas.EditOpacity} {
+		if value != nil && !(*value >= 0 && *value <= 1) {
+			return fmt.Errorf("分组和编辑提示的比例须在 0 至 100%% 之间")
+		}
+	}
+	if fallback(opt.Canvas.GroupZoom, .45) < .01 {
+		return fmt.Errorf("大标题缩放上限须至少为 1%%")
+	}
 	if err := w.Menus.Validate(opt.Menus); err != nil {
 		return err
 	}

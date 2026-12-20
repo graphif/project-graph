@@ -34,6 +34,12 @@ type Entry struct {
 	Hidden     bool   `json:"hidden,omitempty"`
 	Ref        p.ID   `json:"ref,omitempty"`
 }
+
+// A disabled provider can leave just its ID in a customized menu order.
+func (e Entry) Placeholder() bool {
+	return e.ID != "" && e.Command == "" && e.Submenu == "" && e.Dynamic == "" && e.Ref == "" && !e.Separator
+}
+
 type Definition struct {
 	Surface          Surface `json:"surface"`
 	Title            string  `json:"title"`
@@ -74,9 +80,9 @@ type Item struct {
 }
 
 func (c *Catalog) Resolve(ctx context.Context, id p.ID, in p.Invocation, opts Overrides) ([]Item, error) {
-	return c.resolve(ctx, id, in, opts, map[p.ID]bool{})
+	return c.resolve(ctx, id, in, opts, map[p.ID]bool{}, false)
 }
-func (c *Catalog) resolve(ctx context.Context, id p.ID, in p.Invocation, opts Overrides, stack map[p.ID]bool) ([]Item, error) {
+func (c *Catalog) resolve(ctx context.Context, id p.ID, in p.Invocation, opts Overrides, stack map[p.ID]bool, grid bool) ([]Item, error) {
 	if stack[id] {
 		return nil, fmt.Errorf("子菜单循环 %s", id)
 	}
@@ -116,7 +122,8 @@ func (c *Catalog) resolve(ctx context.Context, id p.ID, in p.Invocation, opts Ov
 		item := Item{Entry: entry}
 		switch {
 		case entry.Separator:
-			if len(result) == 0 || result[len(result)-1].Separator {
+			// A separator occupies one cell in a grid, including its corners.
+			if !grid && (len(result) == 0 || result[len(result)-1].Separator) {
 				return nil
 			}
 		case entry.Dynamic != "":
@@ -151,7 +158,7 @@ func (c *Catalog) resolve(ctx context.Context, id p.ID, in p.Invocation, opts Ov
 			result = result[:start]
 			item.Enabled = true
 		case entry.Submenu != "":
-			children, err := c.resolve(ctx, entry.Submenu, in, opts, stack)
+			children, err := c.resolve(ctx, entry.Submenu, in, opts, stack, entry.Layout == "grid")
 			if err != nil {
 				return err
 			}
@@ -199,7 +206,10 @@ func (c *Catalog) resolve(ctx context.Context, id p.ID, in p.Invocation, opts Ov
 			}
 		}
 	}
-	if len(result) > 0 && result[len(result)-1].Separator {
+	if grid && !slices.ContainsFunc(result, func(item Item) bool { return !item.Separator }) {
+		return nil, nil
+	}
+	if !grid && len(result) > 0 && result[len(result)-1].Separator {
 		result = result[:len(result)-1]
 	}
 	return result, nil

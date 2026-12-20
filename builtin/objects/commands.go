@@ -3,7 +3,6 @@ package objects
 import (
 	"context"
 	"fmt"
-	"math"
 	"slices"
 	"time"
 
@@ -131,10 +130,26 @@ func commands(c *e.Catalog, group *p.Group) error {
 	})
 	register("prg:tree.direction-up", "向上创建分支", "up", "prg:keyboard-only && prg:selection.connectable > 0", false, func(_ context.Context, in p.Invocation, _ p.Args) error { e.From(in).View.Direction = "up"; return nil })
 	register("prg:tree.layout-down", "子树向下排列", "tree", "prg:selection.connectable > 0", true, tree)
-	register("prg:layout.align-bottom", "底对齐", "align", "prg:selection.alignable >= 2", true, align)
+	register("prg:layout.align-bottom", "底对齐", "align", "prg:selection.alignable >= 2", true, align(1, 1))
+	register("prg:layout.align-top", "顶对齐", "align-top", "prg:selection.alignable >= 2", true, align(1, 0))
+	register("prg:layout.align-left", "左对齐", "align-left", "prg:selection.alignable >= 2", true, align(0, 0))
+	register("prg:layout.align-right", "右对齐", "align-right", "prg:selection.alignable >= 2", true, align(0, 1))
+	register("prg:layout.align-horizontal", "水平居中对齐", "align-horizontal", "prg:selection.alignable >= 2", true, align(1, .5))
+	register("prg:layout.align-vertical", "垂直居中对齐", "align-vertical", "prg:selection.alignable >= 2", true, align(0, .5))
+	register("prg:text.font-larger", "放大字体", "expand", "prg:selection.width-mode > 0", true, resizeFont(1))
+	register("prg:text.font-smaller", "缩小字体", "shrink", "prg:selection.width-mode > 0", true, resizeFont(-1))
+	for _, style := range StyleGroups {
+		for _, choice := range style.Choices {
+			id := style.Command(choice.Value)
+			register(id, style.Title+" · "+choice.Title, choice.Icon, style.When(), true, each(style.Capability, func(o *g.Object, _ p.Args) error {
+				o.Properties.Set(style.Field, choice.Value)
+				return nil
+			}))
+		}
+	}
 	for _, option := range PortOptions {
 		for i, label := range []string{"起点", "终点", "连线"} {
-			register(PortCommand(i, option.Side), label+option.Label, option.Icon, "prg:selection.adjustable-edges > 0", true, each(e.Adjustable, func(o *g.Object, _ p.Args) error {
+			register(PortCommand(i, option.Side), label+option.Label, option.Icons[i], "prg:selection.adjustable-edges > 0", true, each(e.Adjustable, func(o *g.Object, _ p.Args) error {
 				if i < 2 {
 					setPort(o.Properties, i, option.Side)
 				} else {
@@ -254,9 +269,11 @@ func commands(c *e.Catalog, group *p.Group) error {
 		{"t t t", "prg:text.toggle-width", "", false}, {"w", "prg:camera.move-up", "", true}, {"w w", "prg:tree.direction-up", "", false},
 		{"mod+g", "prg:section.group", "", false}, {"mod+shift+g", "prg:section.ungroup", "", false},
 		{"2 2", "prg:layout.align-bottom", "down", false}, {"2 2", "prg:edge.endpoint-down", "down", false}, {"t 2 2", "prg:tree.layout-down", "", false},
-		{"8 8", "prg:edge.endpoint-up", "", false}, {"4 4", "prg:edge.endpoint-left", "", false}, {"6 6", "prg:edge.endpoint-right", "", false}, {"5 5", "prg:edge.endpoint-auto", "", false},
+		{"8 8", "prg:edge.endpoint-up", "up", false}, {"4 4", "prg:edge.endpoint-left", "left", false}, {"6 6", "prg:edge.endpoint-right", "right", false}, {"5 5", "prg:edge.endpoint-auto", "", false},
 		{"mod+z", "prg:editor.undo", "", false}, {"mod+shift+z", "prg:editor.redo", "", false}, {"mod+y", "prg:editor.redo", "", false}, {"mod+a", "prg:editor.select-all", "", false},
 		{"enter", "prg:graph.node.edit", "", false}, {"delete", "prg:editor.delete-selection", "", false}, {"f", "prg:camera.fit-selection", "", false},
+		{"8 8", "prg:layout.align-top", "up", false}, {"4 4", "prg:layout.align-left", "left", false}, {"6 6", "prg:layout.align-right", "right", false},
+		{"5 4 6", "prg:layout.align-horizontal", "", false}, {"5 8 2", "prg:layout.align-vertical", "", false},
 	} {
 		stop, err := c.Bindings.Register("prg", g.ID(fmt.Sprintf("prg:key.%d", i)), p.Binding{Key: b.key, Action: p.Action{Command: b.command}, Continuous: b.hold, Group: b.group, Condition: "prg:editor.focus"})
 		if err != nil {
@@ -264,7 +281,33 @@ func commands(c *e.Catalog, group *p.Group) error {
 		}
 		group.Add(stop)
 	}
-	return nil
+	bind := func(id p.ID, key, condition string) error {
+		stop, err := c.Bindings.Register("prg", id, p.Binding{Key: key, Action: p.Action{Command: id}, Condition: condition})
+		if err == nil {
+			group.Add(stop)
+		}
+		return err
+	}
+	for _, option := range PortOptions {
+		for index, prefix := range []string{"e s ", "e t "} {
+			if err := bind(PortCommand(index, option.Side), prefix+option.Key, "prg:editor.focus"); err != nil {
+				return err
+			}
+		}
+	}
+	for _, style := range StyleGroups {
+		for _, choice := range style.Choices {
+			if choice.Key != "" {
+				if err := bind(style.Command(choice.Value), choice.Key, "prg:editor.focus"); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if err := bind("prg:text.font-larger", "mod+=", "prg:editor.focus && prg:keyboard-only"); err != nil {
+		return err
+	}
+	return bind("prg:text.font-smaller", "mod+-", "prg:editor.focus && prg:keyboard-only")
 }
 func each(cap g.ID, change func(*g.Object, p.Args) error) handler {
 	return func(ctx context.Context, in p.Invocation, args p.Args) error {
@@ -523,17 +566,6 @@ func removeObjects(tx *g.Tx, ids []string) error {
 		tx.Delete(id)
 	}
 	return nil
-}
-func align(ctx context.Context, in p.Invocation, args p.Args) error {
-	t := e.From(in)
-	bottom := math.Inf(-1)
-	for _, id := range in.Selection {
-		o, ok := t.Tx.Get(id)
-		if ok && t.View.Catalog.Types.Can(o, e.Movable) {
-			bottom = max(bottom, o.Bounds[1]+o.Bounds[3])
-		}
-	}
-	return each(e.Movable, func(o *g.Object, _ p.Args) error { o.Bounds[1] = bottom - o.Bounds[3]; return nil })(ctx, in, args)
 }
 func tree(ctx context.Context, in p.Invocation, _ p.Args) error {
 	t := e.From(in)

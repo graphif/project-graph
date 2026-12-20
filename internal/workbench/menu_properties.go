@@ -43,7 +43,7 @@ func (ed *menuEditor) properties() {
 			if item.Ref != "" {
 				muted("共享入口 · 修改会同步到其他引用")
 			}
-			if item.Command == "" && item.Dynamic == "" && item.Submenu == "" && !item.Separator {
+			if item.Placeholder() {
 				muted("提供此入口的扩展已停用")
 				muted(string(item.ID))
 				return

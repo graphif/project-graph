@@ -150,12 +150,16 @@ func (ed *menuEditor) treeRow(node *menuNode, row ui.TreeRow) {
 		if item.Hidden {
 			action, symbol = "显示", "hidden"
 		}
-		m.Button(action+"「"+title+"」", symbol, true, func() { ed.toggle(node) }).Style(s.Width(24), s.Height(24), s.Padding(4), s.BorderWidth(0), s.Background(s.Transparent)).TabStop(false)
+		m.Button(action+"「"+title+"」", symbol, true, func() { ed.toggle(node) }).Disabled(item.Placeholder()).Style(s.Width(24), s.Height(24), s.Padding(4), s.BorderWidth(0), s.Background(s.Transparent)).TabStop(false)
 	})
 }
 
 func (ed *menuEditor) itemMenu(menu *ui.Menu, n *menuNode) {
 	if n == nil || n.item.ID == "" {
+		return
+	}
+	if n.item.Placeholder() {
+		m.MenuAction(menu, "移除入口", "trash", func() { ed.remove(n) }).Danger()
 		return
 	}
 	if ed.surface != m.Pie {
@@ -177,7 +181,14 @@ func (ed *menuEditor) itemMenu(menu *ui.Menu, n *menuNode) {
 
 func (ed *menuEditor) entryTools() {
 	ui.Divider()
-	valid := func() bool { ed.revision.Get(); return ed.selected.Get() != "" && ed.chosen() != nil }
+	selected := ui.NewMemoFunc(func() *menuNode {
+		ed.revision.Get()
+		ed.root.Get()
+		ed.selected.Get()
+		return ed.chosen()
+	}, nil)
+	empty := func() bool { return selected.Get() == nil || selected.Get().item.ID == "" }
+	unavailable := func() bool { return empty() || selected.Get().item.Placeholder() }
 	tool := func(name, icon string, run func(*menuNode)) ui.Element {
 		return m.Button(name, icon, true, func() {
 			if n := ed.chosen(); n != nil {
@@ -187,20 +198,19 @@ func (ed *menuEditor) entryTools() {
 	}
 	ui.Toolbar(func() {
 		if ed.surface != m.Pie {
-			tool("上移", "up", func(n *menuNode) { ed.move(n, -1) }).Disabled(func() bool { return !valid() || ed.chosen().pos.Index == 0 })
+			tool("上移", "up", func(n *menuNode) { ed.move(n, -1) }).Disabled(func() bool { return unavailable() || selected.Get().pos.Index == 0 })
 			tool("下移", "down", func(n *menuNode) { ed.move(n, 1) }).Disabled(func() bool {
-				if !valid() {
+				if unavailable() {
 					return true
 				}
-				pos := ed.chosen().pos
+				pos := selected.Get().pos
 				return pos.Index+1 >= len(ed.layout.Items(pos.Menu))
 			})
-			tool("移出当前菜单", "parent", ed.moveOut).Disabled(func() bool { return !valid() || !ed.canMoveOut(ed.chosen()) })
+			tool("移出当前菜单", "parent", ed.moveOut).Disabled(func() bool { return unavailable() || !ed.canMoveOut(selected.Get()) })
 		}
-		unavailable := func() bool { return !valid() || ed.chosen().item.ID == "" }
 		ui.Spacer()
 		tool("独立复制", "copy", func(n *menuNode) { ed.duplicate(n, false) }).Disabled(unavailable)
 		tool("共享复制", "link", func(n *menuNode) { ed.duplicate(n, true) }).Disabled(unavailable)
-		tool("移除入口", "trash", ed.remove).Disabled(unavailable)
+		tool("移除入口", "trash", ed.remove).Disabled(empty)
 	}).Style(s.Gap(2), s.Padding(0)).Label("安排菜单项")
 }

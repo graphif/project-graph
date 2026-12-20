@@ -27,10 +27,15 @@ func GroupMenu(menu *ui.MenuParts, content func() ([]Item, func(Entry))) {
 			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut}}), s.Enter(s.Opacity(0), s.Scale(.97)))
 		ui.Dynamic(func() {
 			items, run := content()
-			for _, item := range items {
+			for len(items) > 0 {
+				item := items[0]
+				items = items[1:]
 				switch {
 				case item.Separator:
 					menu.Separator().Style(s.Height(1), s.Margin(3, 5), s.Background(s.Palette.Border))
+				case item.Layout == "grid" && len(items) > 0 && items[0].Layout == "grid" && item.Columns == items[0].Columns && item.Columns <= 4:
+					menuGrids(menu, item, items[0], run)
+					items = items[1:]
 				case item.Layout != "":
 					menuRows(menu, item, run)
 				default:
@@ -39,6 +44,31 @@ func GroupMenu(menu *ui.MenuParts, content func() ([]Item, func(Entry))) {
 			}
 		})
 	}, ui.Placement{Side: ui.SideRight, Offset: 2})
+}
+
+// Small consecutive grids share horizontal space. Each visual row is also
+// a single native keyboard group, including across the two grids.
+func menuGrids(menu *ui.MenuParts, left, right Item, run func(Entry)) {
+	columns := left.Columns
+	if columns <= 0 {
+		columns = 3
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Padding(3, 0)).Children(func() {
+		for _, group := range []Item{left, right} {
+			ui.Box().Style(s.Grow(1), s.Width(0), s.Align(s.Center)).Children(func() {
+				ui.Text(group.Title).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(1), s.NoWrap(true)).TooltipTruncated()
+			})
+		}
+	})
+	for start := 0; start < max(len(left.Children), len(right.Children)); start += columns {
+		menu.Group(func(el ui.Element) {
+			el.Label(left.Title+" · "+right.Title).Style(s.Width(s.Fill), s.Gap(2), s.Padding(1, 2))
+			for _, group := range []Item{left, right} {
+				end := min(start+columns, len(group.Children))
+				menuCells(menu, group.Children[min(start, end):end], columns, run)
+			}
+		})
+	}
 }
 
 func menuRows(menu *ui.MenuParts, group Item, run func(Entry)) {
@@ -52,17 +82,18 @@ func menuRows(menu *ui.MenuParts, group Item, run func(Entry)) {
 	for row := range slices.Chunk(group.Children, max(1, columns)) {
 		menu.Group(func(el ui.Element) {
 			el.Label(group.Title).Style(s.Width(s.Fill), s.Gap(2), s.Padding(1, 2))
-			for _, child := range row {
-				if child.Separator {
-					ui.Spacer()
-					continue
-				}
-				menuItem(menu, child, run, true)
-			}
-			for i := len(row); i < columns; i++ {
-				ui.Spacer()
-			}
+			menuCells(menu, row, columns, run)
 		})
+	}
+}
+
+func menuCells(menu *ui.MenuParts, row []Item, columns int, run func(Entry)) {
+	for i := range columns {
+		if i >= len(row) || row[i].Separator {
+			ui.Spacer()
+			continue
+		}
+		menuItem(menu, row[i], run, true)
 	}
 }
 
@@ -87,7 +118,7 @@ func menuItem(menu *ui.MenuParts, item Item, run func(Entry), compact bool) {
 		if item.Shortcut != "" {
 			tip += "  " + item.Shortcut
 		}
-		el.Tooltip(tip).Style(s.Grow(1), s.Width(0), s.MinWidth(0), s.Justify(s.Center), s.Checked(s.Background(s.Palette.SurfacePressed)))
+		el.Tooltip(tip).Style(s.Grow(1), s.Width(0), s.MinWidth(0), s.Height(28), s.Justify(s.Center), s.Checked(s.Background(s.Palette.SurfacePressed)))
 	} else {
 		el.Style(s.Width(s.Fill), s.Padding(0, 9), s.Gap(9))
 	}

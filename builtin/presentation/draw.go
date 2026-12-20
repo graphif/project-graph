@@ -50,6 +50,11 @@ func node(o r.Object, level r.Detail) r.Shape {
 		shape.Padding = 14
 		shape.LeftAligned = true
 		shape.LineHeight = 1
+		shape.Locked = o.Properties.Flag("locked")
+		if o.Properties.Flag("collapsed") {
+			shape.ExpandedSize = r.Point{X: o.Properties.Number("expandedWidth", 520), Y: o.Properties.Number("expandedHeight", 360)}
+			shape.Width, shape.Dashed = 2, false
+		}
 	}
 	if o.Type == objects.Ink {
 		shape.Stroke = shape.Color
@@ -70,6 +75,12 @@ func node(o r.Object, level r.Detail) r.Shape {
 		}
 		if level == r.Title {
 			shape.Text, _, _ = strings.Cut(shape.Text, "\n")
+		}
+		if o.Type == objects.Text && len(shape.Text) >= 3 && shape.Text[0] == '#' && logicName.MatchString(shape.Text) {
+			shape.CornerBrackets, shape.LeftAligned = true, false
+			if label, ok := logicLabels[shape.Text[1:len(shape.Text)-1]]; ok {
+				shape.Text = label
+			}
 		}
 	}
 	return shape

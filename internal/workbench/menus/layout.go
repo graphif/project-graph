@@ -192,20 +192,25 @@ func (l *Layout) Prune() {
 	}
 }
 
-func (l *Layout) reaches(id, target p.ID, visited map[p.ID]bool) bool {
-	if id == "" || visited[id] {
+func (l *Layout) wouldCycle(id, target p.ID, visited map[p.ID]bool) bool {
+	if id == "" {
 		return false
 	}
 	if id == target {
 		return true
 	}
+	// Shared descendants are fine, but a back edge would make cloning recurse forever.
+	if active, seen := visited[id]; seen {
+		return active
+	}
 	visited[id] = true
 	for _, key := range l.Items(id) {
 		item, _ := l.Catalog.Entry(id, key, *l.Options)
-		if l.reaches(item.Submenu, target, visited) {
+		if l.wouldCycle(item.Submenu, target, visited) {
 			return true
 		}
 	}
+	visited[id] = false
 	return false
 }
 
@@ -214,6 +219,9 @@ func (l *Layout) check(pos Position, entry Entry) error {
 	size := len(l.Items(pos.Menu))
 	if def.Surface == "" || pos.Index < 0 || pos.Index > size || def.Surface == Pie && pos.Index == size {
 		return fmt.Errorf("请选择有效的放置位置")
+	}
+	if entry.Placeholder() {
+		return fmt.Errorf("请先启用提供此菜单入口的扩展")
 	}
 	if def.Surface == Pie && (entry.Separator || entry.Dynamic != "") {
 		return fmt.Errorf("槽位只能放置一个命令或子盘")
@@ -224,7 +232,7 @@ func (l *Layout) check(pos Position, entry Entry) error {
 			return fmt.Errorf("饼盘和普通菜单不能互相嵌套")
 		}
 	}
-	if l.reaches(entry.Submenu, pos.Menu, map[p.ID]bool{}) {
+	if l.wouldCycle(entry.Submenu, pos.Menu, map[p.ID]bool{}) {
 		return fmt.Errorf("不能将菜单放进它自身或它的子菜单")
 	}
 	return nil
@@ -302,7 +310,10 @@ func (l *Layout) Move(from, to Position) (Position, error) {
 }
 
 func (l *Layout) cloneMenu(id p.ID) p.ID {
-	def := l.Definition(id)
+	def, ok := l.Catalog.Definition(id, *l.Options)
+	if !ok {
+		return id
+	}
 	def.Trigger = ""
 	def.Nested = true
 	def.Items = l.Items(id)

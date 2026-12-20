@@ -13,9 +13,14 @@ type Point = g.Point
 type Rect = g.Rect
 type Object = g.Object
 
+const Summarizable ID = "prg:summarizable"
+
 type Scene struct {
 	Doc          *g.Document
 	Nodes, Edges g.Spatial
+	// The camera sets the threshold in world units for this view only.
+	SummaryLimit float64
+	HideContents bool
 	revision     uint64
 	initialized  bool
 	order        map[string]int
@@ -133,6 +138,61 @@ func (s *Scene) IsVisible(o Object) bool {
 	}
 	return true
 }
+func (s *Scene) summarized(o Object) bool {
+	return max(o.Bounds[2], o.Bounds[3]) < s.SummaryLimit && s.Doc.Types().Can(o, Summarizable)
+}
+
+// In a single-parent tree, endpoints share a summarized ancestor exactly
+// when the outermost summarized ancestor is the same for all of them.
+func (s *Scene) outerSummary(o Object) string {
+	var id string
+	for o.Parent != "" {
+		parent := s.Nodes.Get(o.Parent)
+		if parent == nil {
+			break
+		}
+		o = parent.Object
+		o.Bounds = s.Bounds(o.ID)
+		if s.summarized(o) {
+			id = o.ID
+		}
+	}
+	return id
+}
+
+// Covered objects are drawn under the summary by default. Input targets
+// the visible container, including when a wire leaves the container.
+func (s *Scene) Covered(o Object) bool {
+	if s.SummaryLimit <= 0 {
+		return false
+	}
+	for _, id := range o.Ends {
+		if node := s.Nodes.Get(id); node != nil && s.outerSummary(node.Object) != "" {
+			return true
+		}
+	}
+	return s.outerSummary(o) != ""
+}
+
+func (s *Scene) insideSummary(o Object) bool {
+	if len(o.Ends) == 0 {
+		return s.outerSummary(o) != ""
+	}
+	var common string
+	for _, id := range o.Ends {
+		n := s.Nodes.Get(id)
+		if n == nil {
+			return false
+		}
+		parent := s.outerSummary(n.Object)
+		if parent == "" || common != "" && common != parent {
+			return false
+		}
+		common = parent
+	}
+	return true
+}
+
 func (s *Scene) Query(edges bool, area Rect, out []*g.Entry) []*g.Entry {
 	idx := &s.Nodes
 	if edges {
@@ -169,6 +229,9 @@ func (s *Scene) Query(edges bool, area Rect, out []*g.Entry) []*g.Entry {
 		slices.SortFunc(out, func(a, b *g.Entry) int { return cmp.Compare(a.Order, b.Order) })
 	}
 	return slices.DeleteFunc(out, func(e *g.Entry) bool {
+		if s.HideContents && s.SummaryLimit > 0 && s.insideSummary(e.Object) {
+			return true
+		}
 		if edges {
 			for _, id := range e.Object.Ends {
 				n := s.Nodes.Get(id)
@@ -186,14 +249,14 @@ func (s *Scene) Hit(p Point, precision float64, router Router) (target, parent s
 	for _, e := range slices.Backward(s.candidates) {
 		o := e.Object
 		o.Bounds = s.Bounds(o.ID)
-		if !o.Bounds.Contains(p) {
+		if !o.Bounds.Contains(p) || s.Covered(o) {
 			continue
 		}
 		def, ok := s.Doc.Types().Resolve(o.Type)
 		if ok && def.Hit != nil && !def.Hit(o, p) {
 			continue
 		}
-		if ok && def.Interior != nil && def.Interior(o, p) {
+		if ok && def.Interior != nil && def.Interior(o, p) && !s.summarized(o) {
 			if parent == "" {
 				parent = o.ID
 			}
@@ -203,7 +266,7 @@ func (s *Scene) Hit(p Point, precision float64, router Router) (target, parent s
 	}
 	s.candidates = s.Query(true, area, s.candidates)
 	for _, e := range slices.Backward(s.candidates) {
-		if !s.IsVisible(e.Object) {
+		if s.Covered(e.Object) {
 			continue
 		}
 		for i := 1; i < len(e.Object.Ends); i++ {

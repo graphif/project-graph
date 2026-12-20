@@ -452,3 +452,138 @@ func TestCanvasSettingsAndPresetValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestEditShortcutsAndGroupSettings(t *testing.T) {
+	s := settingsWindow(t, t.TempDir())
+	stage := s.win.Current.Stage()
+	at := stage.Canvas.Bounds().Center()
+	s.ClickCount(at, 2)
+	s.Type("保留文字")
+	s.Key(0, ui.KeyEscape)
+	v := stage.View
+	id := v.Selected()[0]
+	if node, _ := v.Doc.Get(id); node.Properties.String("text") != "保留文字" || v.Editing != "" {
+		t.Fatal("Esc 没有保留文字并结束编辑", node, v.Editing)
+	}
+	s.click("设置", "文字编辑", "换行按键", "Enter", "应用设置")
+	if !s.HasExactText("操作提示") || v.Behavior.LineBreakKey != "" {
+		t.Fatal("换行和提交键冲突", s.Texts())
+	}
+	s.click("关闭", "提交按键", "Alt+Enter", "文本节点按 Esc", "取消输入", "分组", "缩小后的分组标题", "左上方标签", "显示大标题时隐藏组内对象", "应用设置")
+	again := settingsWindow(t, s.dir)
+	stage = again.win.Current.Stage()
+	v = stage.View
+	if !stage.Style.HideGroupContents || stage.Style.GroupTitles != "top" || !v.Behavior.EscapeCancels {
+		t.Fatal(stage.Style, v.Behavior)
+	}
+	at = stage.Canvas.Bounds().Center()
+	again.ClickCount(at, 2)
+	again.Type("甲")
+	again.Key(0, ui.KeyEnter)
+	again.Type("乙")
+	again.Key(ui.Alt, ui.KeyEnter)
+	id = v.Selected()[0]
+	if node, _ := v.Doc.Get(id); node.Properties.String("text") != "甲\n乙" || v.Editing != "" {
+		t.Fatal("自定义按键没有生效", node, v.Behavior)
+	}
+	again.ClickCount(at, 2)
+	again.Type("放弃")
+	again.Key(0, ui.KeyEscape)
+	if node, _ := v.Doc.Get(id); node.Properties.String("text") != "甲\n乙" || v.Editing != "" {
+		t.Fatal("取消输入失败", node, v.Editing)
+	}
+}
+
+func TestContextStyleAndPortGrids(t *testing.T) {
+	s := settingsWindow(t, t.TempDir())
+	stage := s.win.Current.Stage()
+	v := stage.View
+	center := stage.Canvas.Bounds().Center()
+	a, b := center, center
+	a.X -= 210
+	b.X += 210
+	b.Y += 80
+	var nodes []string
+	for _, at := range []ui.Point{a, b} {
+		s.ClickCount(at, 2)
+		s.Type("节点")
+		s.Key(0, ui.KeyEnter)
+		nodes = append(nodes, v.Selected()[0])
+	}
+	s.PressButton(a, 1, 1)
+	s.MoveTo(b)
+	s.ReleaseButton(b, 1)
+	all := v.Doc.Snapshot().Objects
+	if len(all) != 3 {
+		t.Fatal(all)
+	}
+	edge := all[2].ID
+	popup := func(ids ...string) {
+		t.Helper()
+		v.Select(ids...)
+		stage.Refresh(nil)
+		stage.Canvas.Focus()
+		s.Key(ui.Shift, ui.KeyF10)
+		s.Advance(time.Second)
+	}
+	property := func(id, key string) string { node, _ := v.Doc.Get(id); return node.Properties.String(key) }
+	popup(edge)
+	up := s.point(ui.RoleMenuItem, "起点向上")
+	left := s.point(ui.RoleMenuItem, "起点向左")
+	right := s.point(ui.RoleMenuItem, "起点向右")
+	target := s.point(ui.RoleMenuItem, "终点向上")
+	if left.X >= up.X || right.X <= up.X || up.Y >= left.Y || left.Y != right.Y || target.X <= right.X || target.Y != up.Y {
+		t.Fatal("端点网格", up, left, right, target)
+	}
+	s.ClickAt(up)
+	s.Advance(time.Second)
+	if property(edge, "sourcePort") != "up" {
+		t.Fatal("起点位置未变", s.Texts())
+	}
+	for _, key := range []ui.Key{ui.KeyE, ui.KeyT, ui.Key2} {
+		s.Key(0, key)
+	}
+	if property(edge, "targetPort") != "down" || property(edge, "sourcePort") != "up" {
+		t.Fatal("E T 2 未单独修改终点", v.Keys.Trace)
+	}
+	for _, choice := range []struct{ group, option, field, value string }{
+		{"线条类型", "双实线", "lineType", "double"},
+		{"箭头类型", "实心三角", "arrowType", "filled-triangle"},
+	} {
+		popup(edge, nodes[0])
+		if err := s.Hover(choice.group); err != nil {
+			t.Fatal(err, s.Texts())
+		}
+		s.Advance(time.Second)
+		s.click(choice.option)
+		if property(edge, choice.field) != choice.value || property(nodes[0], choice.field) != "" {
+			t.Fatal(choice, s.Texts())
+		}
+	}
+	popup(nodes...)
+	s.ClickAt(s.point(ui.RoleMenuItem, "顶对齐"))
+	if v.Scene.Bounds(nodes[0])[1] != v.Scene.Bounds(nodes[1])[1] {
+		t.Fatal("未对齐")
+	}
+	s.Key(ui.Cmd, ui.KeyZ)
+	if v.Scene.Bounds(nodes[0])[1] == v.Scene.Bounds(nodes[1])[1] {
+		t.Fatal("未撤销对齐")
+	}
+	for _, want := range []float64{45, 64} {
+		popup(nodes[1])
+		s.ClickAt(s.point(ui.RoleMenuItem, "放大字体"))
+		n, _ := v.Doc.Get(nodes[1])
+		if n.Properties.Number("fontSize", 0) != want || n.Bounds.Center().X != all[1].Bounds.Center().X {
+			t.Fatal(n, want)
+		}
+	}
+	popup(nodes[0], edge)
+	if err := s.Hover("文本节点边框样式"); err != nil {
+		t.Fatal(err)
+	}
+	s.Advance(time.Second)
+	s.click("虚线")
+	if property(nodes[0], "borderStyle") != "dashed" || property(edge, "borderStyle") != "" {
+		t.Fatal("混选边框样式")
+	}
+}

@@ -44,6 +44,8 @@ type Shape struct {
 	StartArrow, Dashed          bool
 	Double, Wrap, LeftAligned   bool
 	Transparent, EndAtPoint     bool
+	CornerBrackets, Locked      bool
+	ExpandedSize                Point
 	GroupWidth                  float64
 	TextPosition                float64
 	Points                      []Point
@@ -138,6 +140,7 @@ type Item struct {
 	Shape    Shape
 	Level    Detail
 	Selected bool
+	Summary  bool
 	Path     []Point
 }
 type Canvas interface {
@@ -156,11 +159,12 @@ type Frame struct {
 	engine    *Pipeline
 }
 type resolvedType struct {
-	rendererID ID
-	renderer   Renderer
-	rules      []Rule
-	known      bool
-	version    int
+	rendererID   ID
+	renderer     Renderer
+	rules        []Rule
+	known        bool
+	canSummarize bool
+	version      int
 }
 type cacheEntry struct {
 	item  *g.Entry
@@ -219,6 +223,7 @@ func (r *Pipeline) resolve(s *Scene, kind ID) resolvedType {
 		}
 		if id == kind {
 			info.known = true
+			info.canSummarize = def.Caps[Summarizable]
 			info.version = def.Version
 		}
 		if info.renderer == nil {
@@ -292,6 +297,10 @@ func (f *Frame) objects(edges bool, filter func(Object) bool, renderer ID, style
 			}
 		}
 		level := r.detail(info, o, m)
+		summary := info.canSummarize && f.Scene.summarized(o)
+		if summary {
+			level = max(level, Title)
+		}
 		preserved := f.Editing == o.ID || selected && r.Config.PreserveSelection
 		if preserved {
 			level = Full
@@ -333,8 +342,8 @@ func (f *Frame) objects(edges bool, filter func(Object) bool, renderer ID, style
 				r.cached[o.ID] = old
 			}
 		}
-		item := Item{Object: o, Level: level, Shape: old.shape, Selected: selected}
-		if !preserved && !r.Config.Disabled && r.policy.Evaluate != nil {
+		item := Item{Object: o, Level: level, Shape: old.shape, Selected: selected, Summary: summary}
+		if !preserved && !summary && !r.Config.Disabled && r.policy.Evaluate != nil {
 			threshold := r.Config.MinText
 			if edges {
 				threshold = r.Config.MinLabel

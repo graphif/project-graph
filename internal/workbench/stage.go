@@ -93,6 +93,37 @@ func (a *Stage) Show() {
 	})
 }
 
+var enterKeys = []string{"enter", "shift+enter", "ctrl+enter", "alt+enter"}
+
+func enterLabel(key string) string {
+	switch key {
+	case "shift+enter":
+		return "Shift+Enter"
+	case "ctrl+enter":
+		if ui.Cmd == ui.Super {
+			return "⌘+Enter"
+		}
+		return "Ctrl+Enter"
+	case "alt+enter":
+		return "Alt+Enter"
+	}
+	return "Enter"
+}
+
+func editKeys(b e.Behavior) (lineBreak, submit string) {
+	lineBreak, submit = "shift+enter", "enter"
+	if b.EnterNewline {
+		lineBreak, submit = "enter", "ctrl+enter"
+	}
+	if b.LineBreakKey != "" {
+		lineBreak = b.LineBreakKey
+	}
+	if b.SubmitKey != "" {
+		submit = b.SubmitKey
+	}
+	return lineBreak, submit
+}
+
 func (a *Stage) editText() {
 	v := a.View
 	id := v.Editing
@@ -157,11 +188,16 @@ func (a *Stage) editText() {
 			a.Canvas.Focus()
 		}
 	}
-	a.Input = ui.TextAreaBase(a.Text).OnSubmit(finish).OnTextKey(func(k ui.TextKey) bool {
+	lineBreak, submit := editKeys(v.Behavior)
+	a.Input = ui.TextAreaBase(a.Text).OnTextKey(func(k ui.TextKey) bool {
 		if a.Input.Composing() {
 			return false
 		}
 		if k.Key == ui.KeyEscape {
+			if v.ShouldCommitOnEscape() {
+				finish()
+				return true
+			}
 			v.Editing = ""
 			v.Scene.Preview = nil
 			a.Editing.Set("")
@@ -178,8 +214,18 @@ func (a *Stage) editText() {
 			a.Refresh(v.ContinueText(context.Background(), a.Text.Peek(), max(start, end)))
 			return true
 		}
-		if k.Key == ui.KeyEnter && k.Mods == 0 && !v.Behavior.EnterNewline {
-			finish()
+		if k.Key == ui.KeyEnter {
+			mods := k.Mods
+			if mods == ui.Cmd {
+				mods = ui.Ctrl
+			}
+			switch keyName(ui.KeyEvent{Key: k.Key, Mods: mods}) {
+			case submit:
+				finish()
+			case lineBreak:
+				start, end := a.Input.TextSelection()
+				a.Input.ReplaceText(start, end, "\n")
+			}
 			return true
 		}
 		return false
@@ -376,5 +422,10 @@ func (a *Stage) Draw(p *ui.Painter, b ui.Rect) {
 	if v.Advance(p.Now()) {
 		p.AnimationFrame()
 	}
+	v.Scene.SummaryLimit = 0
+	if z := v.Camera.Zoom(); a.Style.GroupTitles != "none" && z <= fallback(a.Style.GroupZoom, .45) {
+		v.Scene.SummaryLimit = max(v.Camera.Size.X, v.Camera.Size.Y) * fallback(a.Style.GroupRatio, .15) / z
+	}
+	v.Scene.HideContents = a.Style.HideGroupContents
 	p.Clip(b, 0, func() { a.render(p, b) })
 }

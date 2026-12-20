@@ -11,8 +11,15 @@ import (
 var portKeys = [2]string{"sourcePort", "targetPort"}
 var anchorKeys = [2]string{"sourceAnchor", "targetAnchor"}
 
-var PortOptions = []struct{ Side, Label, Icon string }{
-	{"up", "向上", "up"}, {"left", "向左", "back"}, {"auto", "自动定位", "center"}, {"right", "向右", "next"}, {"down", "向下", "down"},
+var PortOptions = []struct {
+	Side, Label, Key string
+	Icons            [3]string
+}{
+	{"up", "向上", "8", [3]string{"from-up", "to-up", "up"}},
+	{"left", "向左", "4", [3]string{"from-left", "to-left", "left"}},
+	{"auto", "自动定位", "5", [3]string{"square-dot", "square-dot", "center"}},
+	{"right", "向右", "6", [3]string{"from-right", "to-right", "right"}},
+	{"down", "向下", "2", [3]string{"from-down", "to-down", "down"}},
 }
 
 func PortCommand(index int, side string) g.ID {

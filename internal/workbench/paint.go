@@ -18,19 +18,26 @@ type textKey struct {
 }
 
 type CanvasStyle struct {
-	Wheels          [4]WheelRule `json:"wheels,omitempty"`
-	CenterZoom      bool         `json:"centerZoom,omitempty"`
-	Snap            bool         `json:"snap,omitempty"`
-	ZoomPercent     int          `json:"zoomPercent,omitempty"`
-	ZoomResponse    int          `json:"zoomResponseMs,omitempty"`
-	Horizontal      bool         `json:"horizontalLines,omitempty"`
-	Vertical        bool         `json:"verticalLines,omitempty"`
-	Cartesian       bool         `json:"cartesian,omitempty"`
-	Spacing         int          `json:"gridSpacing,omitempty"`
-	FillGroups      bool         `json:"fillGroups,omitempty"`
-	HideTextBorder  bool         `json:"hideTextBorder,omitempty"`
-	FixedGroupEdges bool         `json:"fixedGroupEdges,omitempty"`
-	PointArrows     bool         `json:"pointArrows,omitempty"`
+	Wheels            [4]WheelRule `json:"wheels,omitempty"`
+	CenterZoom        bool         `json:"centerZoom,omitempty"`
+	Snap              bool         `json:"snap,omitempty"`
+	ZoomPercent       int          `json:"zoomPercent,omitempty"`
+	ZoomResponse      int          `json:"zoomResponseMs,omitempty"`
+	Horizontal        bool         `json:"horizontalLines,omitempty"`
+	Vertical          bool         `json:"verticalLines,omitempty"`
+	Cartesian         bool         `json:"cartesian,omitempty"`
+	Spacing           int          `json:"gridSpacing,omitempty"`
+	FillGroups        bool         `json:"fillGroups,omitempty"`
+	GroupTitles       string       `json:"groupTitles,omitempty"`
+	GroupRatio        *float64     `json:"groupRatio,omitempty"`
+	GroupZoom         *float64     `json:"groupZoom,omitempty"`
+	GroupOpacity      *float64     `json:"groupOpacity,omitempty"`
+	HideGroupContents bool         `json:"hideGroupContents,omitempty"`
+	HideEditHints     bool         `json:"hideEditHints,omitempty"`
+	EditOpacity       *float64     `json:"editOpacity,omitempty"`
+	HideTextBorder    bool         `json:"hideTextBorder,omitempty"`
+	FixedGroupEdges   bool         `json:"fixedGroupEdges,omitempty"`
+	PointArrows       bool         `json:"pointArrows,omitempty"`
 }
 
 func (style CanvasStyle) spacing() int {
@@ -71,6 +78,7 @@ type painter struct {
 	width    float32
 	stroke   s.Color
 	parallel []g.Point
+	titles   []groupTitle
 	labels   map[textKey]*ui.TextLayout
 	images   map[string]*picture
 	files    uint64
@@ -194,7 +202,7 @@ func (d *painter) paint(p *ui.Painter, b ui.Rect) {
 		f.Overrides = v.Guide.Objects
 	}
 	v.Pipeline.Draw(&f)
-	d.flush()
+	d.finishObjects()
 	d.stage.Stats = f.Stats
 	if guide := v.Guide; guide != nil {
 		ink := s.Palette.Accent
@@ -475,15 +483,10 @@ func (d *painter) Draw(it r.Item) {
 	}
 	header := float32(shape.Header) * z
 	if header > 0 {
-		if d.stage.Style.FillGroups {
-			fill = p.Theme().Resolve(fill)
-			fill.A = min(128, fill.A)
-			p.Fill(box, fill, radius)
-		} else if shape.Text != "" && fill.A != 0 {
-			strip := box
-			strip.H = min(header, box.H)
-			p.Clip(strip, 0, func() { p.Fill(box, fill, radius) })
+		if o.Parent == "" {
+			width = max(1, width)
 		}
+		d.groupFrame(it, box, fill, stroke, selected, width)
 	} else if fill.A != 0 {
 		p.Fill(box, fill, radius)
 	} else if it.Level <= r.Silhouette {
@@ -504,10 +507,17 @@ func (d *painter) Draw(it r.Item) {
 			}
 		})
 	}
+	if shape.CornerBrackets && o.ID != view.Editing {
+		d.brackets(box)
+	}
 	if it.Selected {
 		outline := expandRect(box, 6)
 		if view.Editing == o.ID {
 			p.StrokeDashed(outline, selected, radius+5, 2)
+			if view.Catalog.Types.Can(o, e.WidthMode) {
+				opacity := float32(fallback(d.stage.Style.EditOpacity, .5))
+				p.Border(box, s.Palette.Success.Alpha(opacity), 1, radius)
+			}
 		} else {
 			p.Border(outline, selected, 2, radius+5)
 		}
@@ -521,7 +531,7 @@ func (d *painter) Draw(it r.Item) {
 			}
 		}
 	}
-	if shape.Text == "" || o.ID == view.Editing {
+	if shape.Text == "" || o.ID == view.Editing || header > 0 && it.Summary {
 		return
 	}
 	if header > 0 {

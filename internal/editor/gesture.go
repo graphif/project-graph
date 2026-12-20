@@ -490,6 +490,9 @@ func (v *View) Release(ctx context.Context, at Point) (bool, error) {
 		}
 		for _, edge := range []bool{false, true} {
 			for _, e := range v.Scene.Query(edge, area, nil) {
+				if v.Scene.Covered(e.Object) {
+					continue
+				}
 				if contain && (!area.Contains(Point{X: e.Bounds[0], Y: e.Bounds[1]}) || !area.Contains(Point{X: e.Bounds[0] + e.Bounds[2], Y: e.Bounds[1] + e.Bounds[3]})) {
 					continue
 				}

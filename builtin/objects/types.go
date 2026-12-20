@@ -10,6 +10,7 @@ import (
 	e "github.com/graphif/project-graph/internal/editor"
 	g "github.com/graphif/project-graph/internal/graph"
 	p "github.com/graphif/project-graph/internal/platform"
+	r "github.com/graphif/project-graph/internal/render"
 )
 
 const (
@@ -104,6 +105,10 @@ func types(metrics TextMetrics) []g.Type {
 	measure := func(o g.Object) g.Rect { return measureText(o, metrics) }
 	defs := []g.Type{
 		{ID: "prg:object", Version: 1, Caps: map[g.ID]bool{e.Selectable: true, e.Styleable: true, "prg:cuttable": true, "prg:lockable": true, "prg:exportable": true}, Schema: map[string]string{"color": "string", "details": "string", "locked": "boolean", "tags": "array"}, Allows: func(o g.Object, cap g.ID) bool {
+			if cap == r.Summarizable {
+				border := o.Properties.String("borderStyle")
+				return !o.Properties.Flag("collapsed") && border != "none" && border != "dashed"
+			}
 			if cap == e.Resizable && o.Properties.Flag("collapsed") {
 				return false
 			}
@@ -121,7 +126,7 @@ func types(metrics TextMetrics) []g.Type {
 		{ID: Point, Parent: "prg:node", Version: 1, Title: "连接点", Caps: map[g.ID]bool{e.Editable: false, e.Resizable: false}, Measure: fixed(30, 30),
 			Port: func(o g.Object, _ g.Point, _ bool) (g.Point, bool) { return o.Bounds.Center(), true },
 			Hit:  func(o g.Object, p g.Point) bool { return o.Bounds.Center().Sub(p).Length() <= o.Bounds[2]/2 }},
-		{ID: Section, Parent: "prg:node", Version: 1, Title: "分组", Caps: map[g.ID]bool{e.Container: true, "prg:collapsible": true}, Defaults: props(map[string]string{"text": "分组"}), Measure: fixed(520, 360), Interior: func(o g.Object, p g.Point) bool {
+		{ID: Section, Parent: "prg:node", Version: 1, Title: "分组", Caps: map[g.ID]bool{e.Container: true, "prg:collapsible": true, r.Summarizable: true}, Defaults: props(map[string]string{"text": "分组"}), Measure: fixed(520, 360), Interior: func(o g.Object, p g.Point) bool {
 			return !o.Properties.Flag("collapsed") && p.Y > o.Bounds[1]+60 && o.Bounds.Expand(-5).Contains(p)
 		}},
 		{ID: Ink, Parent: "prg:entity", Version: 1, Title: "画笔", Renderer: "prg:render.node", Hit: hitInk, Resize: resizeInk, Schema: map[string]string{"points": "array", "strokeWidth": "number"}},
@@ -145,10 +150,10 @@ func types(metrics TextMetrics) []g.Type {
 				}
 				return nil
 			}},
-		{ID: Line, Parent: "prg:association", Title: "普通连线", Version: 1, Caps: map[g.ID]bool{e.Adjustable: true, e.Reconnectable: true}},
-		{ID: Arc, Parent: "prg:association", Title: "圆弧连线", Version: 1, Caps: map[g.ID]bool{e.Reconnectable: true}, Defaults: props(map[string]string{"route": "arc"})},
+		{ID: Line, Parent: "prg:association", Title: "普通连线", Version: 1, Caps: map[g.ID]bool{e.Adjustable: true, e.Reconnectable: true, lineStyle: true}},
+		{ID: Arc, Parent: "prg:association", Title: "圆弧连线", Version: 1, Caps: map[g.ID]bool{e.Reconnectable: true, lineStyle: true}, Defaults: props(map[string]string{"route": "arc"})},
 		{ID: Spline, Parent: "prg:association", Title: "样条连线", Version: 1, Caps: map[g.ID]bool{e.Reconnectable: true}, Defaults: props(map[string]string{"route": "spline"})},
-		{ID: Multiple, Parent: "prg:association", Title: "多目标无向边", Version: 1, Defaults: props(map[string]string{"arrow": "none", "route": "line"})},
+		{ID: Multiple, Parent: "prg:association", Title: "多目标无向边", Version: 1, Caps: map[g.ID]bool{lineStyle: true}, Defaults: props(map[string]string{"arrow": "none", "route": "line"})},
 		{ID: "prg:edge.sync", Parent: "prg:association", Title: "同步关系", Version: 1, Caps: map[g.ID]bool{"prg:cuttable": false}, Defaults: props(map[string]string{"route": "line", "arrow": "none"})},
 	}
 	for _, kind := range []struct {

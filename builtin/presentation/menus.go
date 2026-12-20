@@ -207,6 +207,9 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		{ID: "prg:blue", Action: p.Action{Command: "prg:graph.node.set-color", Args: p.Args{"color": "#8bbcff"}}, Title: "蓝色"},
 		{ID: "prg:recent", Dynamic: "prg:recent", Title: "最近打开的工程", Icon: "clock"},
 		{ID: "prg:palette", Dynamic: "prg:palette", Title: "更改颜色", Icon: "palette", Layout: "grid", Columns: 6, When: "hasCapability('prg:styleable')"},
+		{ID: "prg:context.create", Action: p.Action{Command: "prg:object.create"}, When: "prg:selection.edges == 0"},
+		{ID: "prg:context.open", Action: p.Action{Command: "prg:workbench.open-content"}, When: "prg:selection.count == 1 && hasCapability('prg:openable')"},
+		{ID: "prg:context.tree", Action: p.Action{Command: "prg:tree.layout-down"}, When: "prg:selection.connectable > 0"},
 	} {
 		stop, err = menus.Entries.Register("prg", entry.ID, entry)
 		if err != nil {
@@ -268,9 +271,11 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		win.Setup.TabMenu: {Surface: m.Popup, Items: []p.ID{"prg:file.save", "prg:file.save-as", "prg:file.save-to-location", "prg:file.export", "prg:file.export-remote", "prg:workbench.split", "prg:file.close"}},
 		win.Setup.Bar:     {Surface: m.Bar, Items: bar},
 		win.Setup.Popup: {Surface: m.Popup, Items: []p.ID{
-			"prg:menu.clipboard", "prg:palette", "prg:object.create", "prg:workbench.open-content", "prg:graph.node.edit", "prg:workbench.properties",
-			"prg:menu.context-edge-direction", "prg:menu.context-source-port", "prg:menu.context-target-port", "prg:graph.toggle-lock",
-			"prg:layout.align-bottom", "prg:tree.layout-down", "prg:menu.context-graph", "prg:camera.fit-selection",
+			"prg:menu.clipboard", "prg:palette", "prg:menu.context-source-port", "prg:menu.context-target-port",
+			"prg:menu.context-edge-direction", "prg:menu.edge.line", "prg:menu.edge.arrow", "prg:menu.align",
+			"prg:menu.text-size", "prg:menu.text.border", "prg:menu.section.border",
+			"prg:context.create", "prg:context.open", "prg:graph.node.edit", "prg:workbench.properties",
+			"prg:graph.toggle-lock", "prg:context.tree", "prg:menu.context-graph", "prg:camera.fit-selection",
 		}},
 		win.Setup.Pie: {Surface: m.Pie, Title: "快捷操作", Icon: "circle", Trigger: "q", Radius: 146, Items: []p.ID{"prg:object.create", "prg:red", "prg:graph.node.edit", "prg:blue", "prg:layout.align-bottom", "prg:editor.delete-selection", "prg:editor.undo", "prg:camera.fit-selection"}},
 	} {
@@ -334,10 +339,54 @@ func contextGroups(c *m.Catalog, group *p.Group) error {
 				prefix += "context-"
 			}
 			entry := m.Entry{ID: p.ID(prefix + name), Icon: "route", Title: label, When: "prg:selection.adjustable-edges > 0"}
-			if err := register(surface, entry, items); err != nil {
+			children := items
+			if surface == m.Popup && i < 2 {
+				entry.Layout, entry.Columns = "grid", 3
+				var corners [4]p.ID
+				for index := range corners {
+					key := p.ID(fmt.Sprintf("%s.corner-%d", entry.ID, index))
+					stop, err := c.Entries.Register("prg", key, m.Entry{ID: key, Separator: true})
+					if err != nil {
+						return err
+					}
+					group.Add(stop)
+					corners[index] = key
+				}
+				children = []p.ID{
+					corners[0], items[0], corners[1],
+					items[1], items[2], items[3],
+					corners[2], items[4], corners[3],
+				}
+			}
+			if err := register(surface, entry, children); err != nil {
 				return err
 			}
 		}
+	}
+	for _, style := range objects.StyleGroups {
+		entry := m.Entry{ID: p.ID("prg:menu." + style.Name), Icon: style.Icon, Title: style.Title, When: style.When()}
+		var children []p.ID
+		for _, choice := range style.Choices {
+			id := entry.ID + "." + p.ID(choice.Value)
+			item := m.Entry{ID: id, Title: choice.Title, Action: p.Action{Command: style.Command(choice.Value)}}
+			stop, err := c.Entries.Register("prg", id, item)
+			if err != nil {
+				return err
+			}
+			group.Add(stop)
+			children = append(children, id)
+		}
+		if err := register(m.Popup, entry, children); err != nil {
+			return err
+		}
+	}
+	if err := register(m.Popup, m.Entry{ID: "prg:menu.text-size", Title: "文字大小与换行", Icon: "text", Layout: "row", When: "prg:selection.width-mode > 0"},
+		[]p.ID{"prg:text.font-larger", "prg:text.font-smaller", "prg:text.toggle-width"}); err != nil {
+		return err
+	}
+	if err := register(m.Popup, m.Entry{ID: "prg:menu.align", Title: "对齐", Icon: "align", Layout: "grid", Columns: 3, When: "prg:selection.alignable >= 2"},
+		[]p.ID{"prg:layout.align-top", "prg:layout.align-horizontal", "prg:layout.align-bottom", "prg:layout.align-left", "prg:layout.align-vertical", "prg:layout.align-right"}); err != nil {
+		return err
 	}
 	if err := register(m.Popup, m.Entry{ID: "prg:menu.clipboard", Title: "剪贴板与历史", Icon: "copy", Layout: "row"},
 		[]p.ID{"prg:editor.copy", "prg:editor.paste", "prg:editor.delete-selection", "prg:editor.undo", "prg:editor.redo"}); err != nil {

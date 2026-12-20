@@ -181,6 +181,7 @@ func TestNativeStage(t *testing.T) {
 		t.Fatal("blur commit")
 	}
 	tt.ClickCount(a, 2)
+	v.Behavior.EscapeCancels = true
 	tt.Type("主题🌱新分支")
 	stage.Input.SetTextSelection(3, 3)
 	tt.Key(0, ui.KeyTab)
@@ -197,4 +198,106 @@ func TestNativeStage(t *testing.T) {
 	if !v.Doc.History(false) || v.Doc.Len() != 3 || v.Doc.Snapshot().Objects[0].Properties.String("text") != "中文图谱" {
 		t.Fatal("split should undo in one step")
 	}
+}
+
+func TestEscapeAfterAnotherViewLocksText(t *testing.T) {
+	c := new(e.Catalog)
+	for _, register := range []func(*e.Catalog) (p.Release, error){objects.Register, presentation.Register} {
+		stop, err := register(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(stop)
+	}
+	v := e.New(c, g.New(c.Types))
+	defer v.Close()
+	stage := w.NewStage(v, func(err error) { t.Error(err) })
+	tt := ui.NewTester(stage.Show, 900, 600)
+	defer tt.Close()
+	tt.ClickCount(stage.Canvas.Bounds().Center(), 2)
+	tt.Type("临时输入")
+	id := v.Editing
+	other := e.New(c, v.Doc)
+	defer other.Close()
+	other.Select(id)
+	if err := other.Execute(t.Context(), "menu", p.Action{Command: "prg:graph.toggle-lock"}); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyEscape)
+	node, _ := v.Doc.Get(id)
+	if !node.Properties.Flag("locked") || node.Properties.String("text") != "" || v.Editing != "" || v.Scene.Preview != nil || !stage.Canvas.Focused() {
+		t.Fatal("Esc 应退出已锁定节点的编辑", node, v.Editing)
+	}
+}
+
+func TestGroupTitleHitAndVisibility(t *testing.T) {
+	c := new(e.Catalog)
+	for _, register := range []func(*e.Catalog) (p.Release, error){objects.Register, presentation.Register} {
+		stop, err := register(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(stop)
+	}
+	v := e.New(c, g.New(c.Types))
+	defer v.Close()
+	stage := w.NewStage(v, func(err error) { t.Error(err) })
+	tt := ui.NewTester(stage.Show, 1000, 650)
+	defer tt.Close()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	makeNode := func(kind g.ID, bounds g.Rect, parent string) g.Object {
+		o, err := c.Types.Create(kind, g.Point{})
+		must(err)
+		o.Bounds, o.Parent = bounds, parent
+		return o
+	}
+	left := makeNode(objects.Section, g.Rect{-600, -200, 500, 400}, "")
+	right := makeNode(objects.Section, g.Rect{100, -200, 500, 400}, "")
+	child := makeNode(objects.Section, g.Rect{-590, -110, 480, 250}, left.ID)
+	a := makeNode(objects.Text, g.Rect{-520, 0, 100, 70}, child.ID)
+	b := makeNode(objects.Text, g.Rect{-310, 0, 100, 70}, left.ID)
+	other := makeNode(objects.Text, g.Rect{200, 0, 100, 70}, right.ID)
+	local := makeNode(objects.Line, a.Bounds.Union(b.Bounds), "")
+	local.Ends = []string{a.ID, b.ID}
+	cross := makeNode(objects.Line, a.Bounds.Union(other.Bounds), "")
+	cross.Ends = []string{a.ID, other.ID}
+	must(v.Doc.Edit(func(tx *g.Tx) error {
+		for _, o := range []g.Object{left, right, child, a, b, other, local, cross} {
+			tx.Put(o)
+		}
+		return nil
+	}))
+	v.Update()
+	check := func(zoom float64, target string, nodes, edges int) {
+		t.Helper()
+		v.Camera.Set(g.Point{}, zoom)
+		stage.Refresh(nil)
+		tt.Frame()
+		id, _ := v.Scene.Hit(a.Bounds.Center(), 5/zoom, nil)
+		if id != target || stage.Stats.Nodes != nodes || stage.Stats.Edges != edges {
+			t.Fatalf("zoom %g hit %q, want %q, stats %+v", zoom, id, target, stage.Stats)
+		}
+	}
+	check(.55, a.ID, 6, 2)
+	check(.2, left.ID, 6, 2)
+	stage.Style.HideGroupContents = true
+	check(.2, left.ID, 2, 1)
+	if edges := v.Scene.Query(true, v.Camera.Visible(), nil); len(edges) != 1 || edges[0].Object.ID != cross.ID {
+		t.Fatal("expected only the inter-group edge", edges)
+	}
+	stage.Style.GroupTitles = "top"
+	check(.2, left.ID, 2, 1)
+	stage.Style.GroupTitles = "none"
+	check(.2, a.ID, 6, 2)
+	stage.Style.GroupTitles = "cover"
+	left.Properties.Set("borderStyle", "dashed")
+	child.Properties.Set("borderStyle", "none")
+	must(v.Doc.Edit(func(tx *g.Tx) error { tx.Put(left); tx.Put(child); return nil }))
+	v.Update()
+	check(.2, a.ID, 5, 2)
 }

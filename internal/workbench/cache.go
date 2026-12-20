@@ -40,6 +40,7 @@ type cacheKey struct {
 	zoom                        float64
 	dpi, width, height          float32
 	grid                        bool
+	style                       CanvasStyle
 	readOnly                    bool
 	accelerated                 bool
 	theme                       *ui.Theme
@@ -57,6 +58,7 @@ func (a *Stage) render(p *ui.Painter, b ui.Rect) {
 		key.theme = a.theme.Theme()
 	}
 	key.readOnly = v.ReadOnly
+	key.style = a.Style
 	key.accelerated = p.Accelerated()
 	width := int(math.Ceil((float64(b.W) + 2*c.margin) * float64(c.dpi)))
 	height := int(math.Ceil((float64(b.H) + 2*c.margin) * float64(c.dpi)))
@@ -100,7 +102,7 @@ func (a *Stage) render(p *ui.Painter, b ui.Rect) {
 				a.drawing.Draw(command.item)
 			}
 		}
-		a.drawing.flush()
+		a.drawing.finishObjects()
 		a.drawing.drawHandles()
 		a.drawing.brush = nil
 		a.Stats = c.stats

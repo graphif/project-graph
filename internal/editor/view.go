@@ -43,20 +43,23 @@ type Preset struct {
 }
 
 type Behavior struct {
-	NoSpacePan         bool `json:"noSpacePan,omitempty"`
-	ContainRight       bool `json:"containRight,omitempty"`
-	IntersectLeft      bool `json:"intersectLeft,omitempty"`
-	KeepEditingOnWheel bool `json:"keepEditingOnWheel,omitempty"`
-	SnapSpacing        int  `json:"-"`
-	FreeEndpoints      bool `json:"freeEndpoints,omitempty"`
-	FreeNewEndpoints   bool `json:"freeNewEndpoints,omitempty"`
-	DisableCut         bool `json:"disableCut,omitempty"`
-	DisableRotation    bool `json:"disableRotation,omitempty"`
-	ManualCharacters   int  `json:"manualCharacters,omitempty"`
-	MouseEditAtEnd     bool `json:"mouseEditAtEnd,omitempty"`
-	KeyboardSelectAll  bool `json:"keyboardSelectAll,omitempty"`
-	TabIndent          bool `json:"tabIndent,omitempty"`
-	EnterNewline       bool `json:"enterNewline,omitempty"`
+	NoSpacePan         bool   `json:"noSpacePan,omitempty"`
+	ContainRight       bool   `json:"containRight,omitempty"`
+	IntersectLeft      bool   `json:"intersectLeft,omitempty"`
+	KeepEditingOnWheel bool   `json:"keepEditingOnWheel,omitempty"`
+	SnapSpacing        int    `json:"-"`
+	FreeEndpoints      bool   `json:"freeEndpoints,omitempty"`
+	FreeNewEndpoints   bool   `json:"freeNewEndpoints,omitempty"`
+	DisableCut         bool   `json:"disableCut,omitempty"`
+	DisableRotation    bool   `json:"disableRotation,omitempty"`
+	ManualCharacters   int    `json:"manualCharacters,omitempty"`
+	MouseEditAtEnd     bool   `json:"mouseEditAtEnd,omitempty"`
+	KeyboardSelectAll  bool   `json:"keyboardSelectAll,omitempty"`
+	TabIndent          bool   `json:"tabIndent,omitempty"`
+	EnterNewline       bool   `json:"enterNewline,omitempty"`
+	LineBreakKey       string `json:"lineBreakKey,omitempty"`
+	SubmitKey          string `json:"submitKey,omitempty"`
+	EscapeCancels      bool   `json:"escapeCancels,omitempty"`
 }
 type Binding struct {
 	Base          ID `json:"base,omitempty"`
@@ -193,8 +196,9 @@ func (v *View) Update() {
 				delete(v.Selection, id)
 			}
 		}
-		if v.Scene.Get(v.Editing) == nil {
+		if v.Editing != "" && v.Scene.Get(v.Editing) == nil {
 			v.Editing = ""
+			v.Scene.Preview = nil
 		}
 	}
 	if v.Changed != nil {
@@ -343,6 +347,19 @@ func (v *View) Text() string {
 	}
 	return ""
 }
+
+// A different view can lock or change the node while the input is focused.
+// Esc must still dismiss the draft when committing it is no longer possible.
+func (v *View) ShouldCommitOnEscape() bool {
+	if v.Behavior.EscapeCancels || v.ReadOnly || v.Editing == "" {
+		return false
+	}
+	v.Scene.Sync()
+	node := v.Scene.Nodes.Get(v.Editing)
+	return node != nil && v.Catalog.Types.Can(node.Object, Editable) &&
+		v.Catalog.Types.Can(node.Object, WidthMode) && v.Text() == v.editOriginal
+}
+
 func (v *View) PreviewText(text string) Rect {
 	item := v.Scene.Get(v.Editing)
 	if item == nil {

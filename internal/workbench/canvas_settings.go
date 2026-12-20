@@ -109,6 +109,12 @@ func numberSetting(icon, title, note string, initial, low, high, step float64, s
 		onChange(current, set)
 	}}
 }
+func percentSetting(icon, title, note string, target **float64, initial, low float64) setting {
+	return numberSetting(icon, title, note, fallback(*target, initial)*100, low, 100, 1, func(value float64) {
+		fraction := value / 100
+		*target = &fraction
+	})
+}
 func intSetting(icon, title, note string, target *int, initial, low, high, step int) setting {
 	if *target > 0 {
 		initial = *target
@@ -140,6 +146,15 @@ func (w *Window) canvasSettings(opt *Options) func() {
 	if policy == "" {
 		policy = w.Editor.Defaults.Policy
 	}
+	lineBreak, submit := editKeys(*b)
+	enterSetting := func(title, note, key string, dest *string) setting {
+		current := ui.NewSignal(key)
+		return setting{"keyboard", title, note, func() {
+			ui.SelectNamed(current, enterKeys, enterLabel).Label(title).Style(s.Width(186))
+			onChange(current, func(value string) { *dest = value })
+		}}
+	}
+	groupTitleModes := map[string]string{"cover": "覆盖分组", "top": "左上方标签", "none": "保留原始标题"}
 	changed := ui.NewSignal(0)
 	refresh := func() { changed.Update(func(i int) int { return i + 1 }) }
 	source := func() string {
@@ -159,7 +174,6 @@ func (w *Window) canvasSettings(opt *Options) func() {
 			pickSetting("layers", "配置档", "高性能使用自适应细节并减少动画。演示显示完整细节、隐藏点阵。知识图谱按密度聚合。极简隐藏点阵。", profiles.labels, profiles.label(opt.Profile), func(v string) { opt.Profile = profiles.ids[v]; refresh() }),
 			toggleSetting("effect", "减少动画", "立即完成缩放和布局变化，同时减少界面过渡。", &opt.Reduced, false),
 			toggleSetting("visible", "隐藏文本节点边框", "仅影响显示，可在创建页更改新节点的边框。", &style.HideTextBorder, false),
-			boolSetting("group", "分组背景", "使用分组颜色填充的范围。", &style.FillGroups, "仅标题栏", "整个分组"),
 			{"info", "生效来源", "配置档、工作区、文档和视图可以覆盖用户选择。", func() { ui.Text(source).Style(s.MaxWidth(200), s.FontSize(12), s.TextColor(s.Palette.TextMuted)) }},
 		}},
 		{"背景与网格", "grid", []setting{
@@ -189,10 +203,30 @@ func (w *Window) canvasSettings(opt *Options) func() {
 		{"文字编辑", "text", []setting{
 			boolSetting("mouse", "双击进入编辑", "指定开始编辑时的文字选区。", &b.MouseEditAtEnd, "全选文字", "光标移到末尾"),
 			boolSetting("keyboard", "键盘进入编辑", "选中节点后按 Enter 或执行编辑文字命令。", &b.KeyboardSelectAll, "光标移到末尾", "全选文字"),
-			boolSetting("text", "按 Enter", "默认用 Shift+Enter 换行。换行模式下可用 Ctrl+Enter 提交。", &b.EnterNewline, "提交编辑", "插入换行"),
+			enterSetting("换行按键", "将光标处的文字移到下一行。", lineBreak, &b.LineBreakKey),
+			enterSetting("提交按键", "保留当前文字并回到画布。请选用与换行不同的按键。", submit, &b.SubmitKey),
+			boolSetting("keyboard", "文本节点按 Esc", "退出编辑时如何处理刚输入的文字。", &b.EscapeCancels, "保留输入", "取消输入"),
 			boolSetting("tree", "按 Tab", "创建子节点时，光标后的文字移到新节点。", &b.TabIndent, "创建子节点", "插入制表符"),
 			toggleSetting("mouse", "滚轮结束编辑", "滚动画布时提交当前文字。关闭后先完成编辑再滚动画布。", &b.KeepEditingOnWheel, true),
+			toggleSetting("info", "显示编辑提示", "在文本节点上下方显示编辑状态和当前按键。", &style.HideEditHints, true),
+			percentSetting("edit", "编辑轮廓不透明度（%）", "调节编辑中文本节点的内侧描边。", &style.EditOpacity, .5, 0),
 			intSetting("width", "手动宽度的默认字数", "切到固定宽度时，按当前字号估算每行可容纳的汉字数。", &b.ManualCharacters, 10, 3, 60, 1),
+		}},
+		{"分组", "group", []setting{
+			boolSetting("group", "分组背景", "使用分组颜色填充的范围。", &style.FillGroups, "仅标题栏", "整个分组"),
+			{"type", "缩小后的分组标题", "实线分组进入大标题模式后，点击内部会选中整个分组。", func() {
+				mode := style.GroupTitles
+				if mode == "" {
+					mode = "cover"
+				}
+				current := ui.NewSignal(mode)
+				ui.SelectNamed(current, []string{"cover", "top", "none"}, func(v string) string { return groupTitleModes[v] }).Label("缩小后的分组标题").Style(s.Width(186))
+				onChange(current, func(v string) { style.GroupTitles = v })
+			}},
+			percentSetting("ruler", "分组占比阈值（%）", "分组长边小于画布长边的此比例时，允许显示大标题。", &style.GroupRatio, .15, 0),
+			percentSetting("zoom", "大标题缩放上限（%）", "画布缩放比例同时低于或等于此值才显示大标题。", &style.GroupZoom, .45, 1),
+			percentSetting("palette", "大标题背景不透明度（%）", "调节覆盖层或左上方标签的背景。", &style.GroupOpacity, .5, 0),
+			toggleSetting("hidden", "显示大标题时隐藏组内对象", "隐藏组内节点和内部连线，保留跨组连线。", &style.HideGroupContents, false),
 		}},
 		{"渲染与 LOD", "gauge", []setting{
 			toggleSetting("visible", "启用细节分级（LOD）", "缩小时按策略简化内容。关闭后始终绘制完整细节。", &detail.Disabled, true),

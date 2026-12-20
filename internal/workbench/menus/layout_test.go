@@ -171,10 +171,27 @@ func TestMenuOverridesWithUnavailableContributions(t *testing.T) {
 	if len(resolveItems(t, l, pos.Menu)) != 1 {
 		t.Fatal("扩展停用后残留入口")
 	}
+	for _, shared := range []bool{false, true} {
+		if err := l.Duplicate(pos, m.Position{Menu: "sample:b"}, shared); err == nil {
+			t.Fatal("复制了缺少提供者的入口")
+		}
+	}
+	if len(resolveItems(t, l, "sample:b")) != 2 {
+		t.Fatal("复制失败后目标菜单被修改")
+	}
 	stop = register()
 	defer stop()
 	if items := resolveItems(t, l, pos.Menu); len(items) != 2 || items[0].Title != "自定义" {
 		t.Fatal(items)
+	}
+}
+
+func TestCannotCopyRecursiveSubmenu(t *testing.T) {
+	l := editMenus(t)
+	l.Set("sample:a", m.Entry{ID: "sample:red", Submenu: "sample:a"})
+	err := l.Duplicate(m.Position{Menu: "sample:a"}, m.Position{Menu: "sample:b"}, false)
+	if err == nil || len(l.Options.Definitions) != 0 || len(l.Items("sample:b")) != 2 {
+		t.Fatal("循环菜单已被复制", err)
 	}
 }
 
