@@ -35,12 +35,18 @@ type Rule struct {
 	Level     Detail
 }
 type Shape struct {
-	Text, Color, Stroke, Image string
-	FontSize, Radius, Width    float64
-	Circle, Arrow              bool
-	StartArrow, Dashed         bool
-	TextPosition               float64
-	Points                     []Point
+	Text, Color, Stroke, Image  string
+	Font, Marker                string
+	Weight                      int
+	Padding, LineHeight, Header float64
+	FontSize, Radius, Width     float64
+	Circle, Arrow               bool
+	StartArrow, Dashed          bool
+	Double, Wrap, LeftAligned   bool
+	Transparent, EndAtPoint     bool
+	GroupWidth                  float64
+	TextPosition                float64
+	Points                      []Point
 }
 type Renderer func(Object, Detail) Shape
 type Pass struct {
@@ -148,10 +154,11 @@ type Frame struct {
 	engine    *Pipeline
 }
 type resolvedType struct {
-	renderer Renderer
-	rules    []Rule
-	known    bool
-	version  int
+	rendererID ID
+	renderer   Renderer
+	rules      []Rule
+	known      bool
+	version    int
 }
 type cacheEntry struct {
 	item  *g.Entry
@@ -201,7 +208,8 @@ func (r *Pipeline) resolve(s *Scene, kind ID) resolvedType {
 		return info
 	}
 	var info resolvedType
-	info.renderer, _ = r.Registry.Renderers.Get(r.Config.Overrides[kind])
+	info.rendererID = r.Config.Overrides[kind]
+	info.renderer, _ = r.Registry.Renderers.Get(info.rendererID)
 	for id := kind; id != ""; {
 		def, known := s.Doc.Types().Resolve(id)
 		if !known {
@@ -212,6 +220,7 @@ func (r *Pipeline) resolve(s *Scene, kind ID) resolvedType {
 			info.version = def.Version
 		}
 		if info.renderer == nil {
+			info.rendererID = def.Renderer
 			info.renderer, _ = r.Registry.Renderers.Get(def.Renderer)
 		}
 		for _, rule := range r.Config.Rules {
@@ -222,6 +231,7 @@ func (r *Pipeline) resolve(s *Scene, kind ID) resolvedType {
 		id = def.Parent
 	}
 	if info.renderer == nil && info.known {
+		info.rendererID = r.Config.Renderer
 		info.renderer, _ = r.Registry.Renderers.Get(r.Config.Renderer)
 	}
 	r.types[kind] = info
@@ -239,6 +249,14 @@ func (r *Pipeline) detail(info resolvedType, o Object, m Metrics) Detail {
 	return min(Full, r.policy.Evaluate(o, m))
 }
 func (f *Frame) Objects(edges bool, filter func(Object) bool) {
+	f.objects(edges, filter, "", nil)
+}
+
+func (f *Frame) Relations(renderer ID, style func(Shape, Object, Object, Object) Shape) {
+	f.objects(true, nil, renderer, style)
+}
+
+func (f *Frame) objects(edges bool, filter func(Object) bool, renderer ID, style func(Shape, Object, Object, Object) Shape) {
 	r := f.engine
 	r.visible = f.Scene.Query(edges, f.Area, r.visible)
 	if !edges {
@@ -293,6 +311,12 @@ func (f *Frame) Objects(edges bool, filter func(Object) bool) {
 					data = preview
 				}
 				old.shape = info.renderer(data, level)
+				if style != nil && info.rendererID == renderer && len(o.Ends) == 2 {
+					source, target := f.Scene.Nodes.Get(o.Ends[0]), f.Scene.Nodes.Get(o.Ends[1])
+					if source != nil && target != nil {
+						old.shape = style(old.shape, data, source.Object, target.Object)
+					}
+				}
 			} else {
 				old.shape = Shape{Text: string(o.Type), Color: "#fff1cf", Stroke: "#a36724", Width: 2, Radius: 8, FontSize: 16}
 			}

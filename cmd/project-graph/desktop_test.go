@@ -626,6 +626,66 @@ func TestNativeClipboard(t *testing.T) {
 	}
 }
 
+func TestTextMetricsAndResize(t *testing.T) {
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	app, err := newDesktop(t.TempDir())
+	check(err)
+	win, release, err := app.window()
+	check(err)
+	defer release()
+	tt := ui.NewTester(win.Show, 1040, 710)
+	defer tt.Close()
+	st := win.Current.Stage()
+	v := st.View
+	box := st.Canvas.Bounds()
+	at := ui.Point{X: box.X + 180, Y: box.Y + 145}
+	tt.ClickCount(at, 2)
+	id := v.Editing
+	tt.Type("WWW 画布")
+	tt.Key(ui.Shift, ui.KeyEnter)
+	tt.Type("iii")
+	tt.Frame()
+	preview := v.Scene.Bounds(id)
+	want, _ := w.MeasureText("WWW 画布", "", 400, 32, 0)
+	if preview[2] != want+28 || preview[3] != 124 {
+		t.Fatal("multiline metrics", preview, want, st.Text.Peek())
+	}
+	tt.Key(0, ui.KeyEnter)
+	if now := v.Scene.Bounds(id); now != preview {
+		t.Fatal("geometry changed on commit", preview, now)
+	}
+	for range 3 {
+		tt.Key(0, ui.KeyT)
+	}
+	manual := v.Scene.Bounds(id)
+	if manual[2] != 348 {
+		t.Fatal("manual width", manual)
+	}
+	start := v.Camera.Screen(graph.Point{X: manual[0] + manual[2] + 10, Y: manual.Center().Y})
+	pos := ui.Point{X: float32(start.X) + box.X, Y: float32(start.Y) + box.Y}
+	tt.Press(pos, 0)
+	pos.X -= 220
+	tt.MoveTo(pos)
+	tt.Frame()
+	resized := v.Scene.Bounds(id)
+	if resized[2] != 128 || resized[3] <= manual[3] {
+		t.Fatal("right handle did not rewrap", resized, manual)
+	}
+	tt.Release(pos)
+	if v.Scene.Bounds(id) != resized || !v.Doc.History(false) {
+		t.Fatal("resize not committed")
+	}
+	v.Update()
+	if v.Scene.Bounds(id) != manual {
+		t.Fatal("resize undo")
+	}
+}
+
 func TestDesktop(t *testing.T) {
 	dir := t.TempDir()
 	app, err := newDesktop(dir)

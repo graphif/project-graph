@@ -129,6 +129,9 @@ func (w *Window) propertyDialog(q *inspection, panel ui.Element) {
 		ui.Form(func() {
 			for _, key := range slices.Sorted(maps.Keys(q.def.Schema)) {
 				spec := editors[key]
+				if spec.Hidden {
+					continue
+				}
 				if spec.Label == "" {
 					spec.Label = key
 				}

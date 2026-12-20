@@ -13,6 +13,22 @@ import (
 
 func node(o r.Object, level r.Detail) r.Shape {
 	shape := r.Shape{Color: o.Properties.String("color"), FontSize: o.Properties.Number("fontSize", 32), Radius: 16, Width: 2, Stroke: o.Properties.String("stroke")}
+	shape.Transparent = true
+	if o.Type == "prg:node.reference" {
+		shape.Width = 1
+	}
+	if o.Type == objects.Image || o.Type == objects.SVG {
+		shape.Width = 0
+	}
+	if o.Type == objects.Text {
+		shape.Width = shape.FontSize / 16
+		shape.Padding = shape.FontSize * 14 / 32
+		shape.LineHeight = 1.5
+		shape.LeftAligned = true
+		shape.Wrap = o.Properties.Number("width", 0) > 0
+		shape.Font = o.Properties.String("fontFamily")
+		shape.Weight = int(o.Properties.Number("fontWeight", 400))
+	}
 	switch o.Properties.String("borderStyle") {
 	case "none":
 		shape.Width = 0
@@ -20,17 +36,20 @@ func node(o r.Object, level r.Detail) r.Shape {
 		shape.Dashed = true
 	}
 	if level <= r.Dot {
+		shape.Transparent = false
 		shape.Width = 0
 		shape.Radius = 0
 		return shape
 	}
 	if o.Type == objects.Point {
 		shape.Circle = true
-		shape.Radius = 10
+		shape.Radius = 2
 	}
 	if o.Type == objects.Section {
-		shape.Radius = 12
-		shape.FontSize = 24
+		shape.Header = 60
+		shape.Padding = 14
+		shape.LeftAligned = true
+		shape.LineHeight = 1
 	}
 	if o.Type == objects.Ink {
 		shape.Stroke = shape.Color
@@ -56,13 +75,30 @@ func node(o r.Object, level r.Detail) r.Shape {
 	return shape
 }
 func edge(o r.Object, level r.Detail) r.Shape {
-	shape := r.Shape{Stroke: o.Properties.String("color"), Width: o.Properties.Number("strokeWidth", 3), FontSize: 18, TextPosition: o.Properties.Number("textPosition", .5), Dashed: o.Properties.String("lineType") == "dashed"}
+	style := o.Properties.String("lineType")
+	shape := r.Shape{Stroke: o.Properties.String("color"), Width: o.Properties.Number("strokeWidth", 2), FontSize: 32, LineHeight: 1.2, TextPosition: o.Properties.Number("textPosition", .5), Dashed: style == "dashed", Double: style == "double"}
 	if level >= r.Title {
 		arrow := o.Properties.String("arrow")
 		shape.Arrow = arrow != "none" && arrow != "start"
 		shape.StartArrow = arrow == "start" || arrow == "both"
 		shape.Text = o.Properties.String("text")
+		shape.Marker = o.Properties.String("arrowType")
 	}
+	return shape
+}
+
+func relationStyle(shape r.Shape, edge, source, target r.Object) r.Shape {
+	if edge.Properties["strokeWidth"] == nil {
+		if source.Type == objects.Text {
+			shape.Width = source.Properties.Number("fontSize", 32) / 16
+		}
+		if source.Type == objects.Section && target.Type == objects.Section {
+			size := func(node r.Object) float64 { return max(node.Bounds[2], node.Bounds[3]) }
+			shape.GroupWidth = min(100, min(size(source), size(target))/100)
+		}
+	}
+	shape.FontSize = 16 * shape.Width
+	shape.EndAtPoint = target.Type == objects.Point
 	return shape
 }
 func route(o r.Object, a, b r.Point, level r.Detail, out []r.Point) []r.Point {
@@ -75,9 +111,9 @@ func route(o r.Object, a, b r.Point, level r.Detail, out []r.Point) []r.Point {
 	if kind == "orthogonal" {
 		return orthogonal(out, a, b, o)
 	}
-	count := min(24, max(8, int(.55*math.Sqrt(delta.Length()))))
+	count := min(96, max(16, int(2.6*math.Sqrt(delta.Length()))))
 	if level == r.Title {
-		count = 6
+		count = 14
 	}
 	if kind == "arc" {
 		return circularArc(out, a, b, o.Properties.Number("offset", .18*delta.Length()), count)
@@ -87,6 +123,11 @@ func route(o r.Object, a, b r.Point, level r.Detail, out []r.Point) []r.Point {
 	}
 	return symmetricCurve(out, a, b, o, count)
 }
+func underEdges(o r.Object) bool {
+	// Images and references can carry an anchor inside their content.
+	return o.Type == objects.Section || o.Type == objects.Image || o.Type == "prg:node.reference"
+}
+
 func Register(c *e.Catalog) (p.Release, error) {
 	reg := &c.Render
 	var group p.Group
@@ -116,9 +157,9 @@ func Register(c *e.Catalog) (p.Release, error) {
 		id   r.ID
 		pass r.Pass
 	}{
-		{"prg:pass.section", r.Pass{Draw: func(f *r.Frame) { f.Objects(false, func(o r.Object) bool { return o.Type == objects.Section }) }}},
-		{"prg:pass.edge", r.Pass{After: []r.ID{"prg:pass.section"}, Draw: func(f *r.Frame) { f.Objects(true, nil) }}},
-		{"prg:pass.node", r.Pass{After: []r.ID{"prg:pass.edge"}, Draw: func(f *r.Frame) { f.Objects(false, func(o r.Object) bool { return o.Type != objects.Section }) }}},
+		{"prg:pass.section", r.Pass{Draw: func(f *r.Frame) { f.Objects(false, underEdges) }}},
+		{"prg:pass.edge", r.Pass{After: []r.ID{"prg:pass.section"}, Draw: func(f *r.Frame) { f.Relations("prg:render.edge", relationStyle) }}},
+		{"prg:pass.node", r.Pass{After: []r.ID{"prg:pass.edge"}, Draw: func(f *r.Frame) { f.Objects(false, func(o r.Object) bool { return !underEdges(o) }) }}},
 	} {
 		stop, err := reg.RegisterPass("prg", entry.id, entry.pass)
 		if err != nil {

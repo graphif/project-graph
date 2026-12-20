@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/graphif/project-graph/builtin/objects"
 	"github.com/graphif/project-graph/internal/base"
@@ -13,6 +14,24 @@ import (
 	m "github.com/graphif/project-graph/internal/workbench/menus"
 )
 
+func mocha() *ui.Theme {
+	t := ui.DarkTheme().WithAccent(s.Hex("#a6e3a1"))
+	t.Background, t.Surface = s.Hex("#1e1e2e"), s.Hex("#313244")
+	t.SurfaceHover, t.SurfacePressed = s.Hex("#414359"), s.Hex("#50526b")
+	t.Text, t.TextMuted, t.Border = s.Hex("#cdd6f4"), s.Hex("#9399b2"), s.Hex("#45475a")
+	t.Danger, t.Warning, t.Success = s.Hex("#f38ba8"), s.Hex("#f9e2af"), t.Accent
+	return t
+}
+
+func latte() *ui.Theme {
+	t := ui.LightTheme().WithAccent(s.Hex("#40a02b"))
+	t.Background, t.Surface = s.Hex("#eff1f5"), s.Hex("#e6e9ef")
+	t.SurfaceHover, t.SurfacePressed = s.Hex("#dce0e8"), s.Hex("#ccd0da")
+	t.Text, t.TextMuted, t.Border = s.Hex("#4c4f69"), s.Hex("#7c7f93"), s.Hex("#bcc0cc")
+	t.Danger, t.Warning, t.Success = s.Hex("#d20f39"), s.Hex("#df8e1d"), t.Accent
+	return t
+}
+
 func RegisterWorkbench(win *w.Window) (p.Release, error) {
 	var group p.Group
 	for _, entry := range []struct {
@@ -20,6 +39,8 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		theme w.Theme
 	}{
 		{"prg:theme.system", w.Theme{Title: "跟随系统"}},
+		{"prg:theme.mocha", w.Theme{Title: "Catppuccin Mocha", Value: mocha()}},
+		{"prg:theme.latte", w.Theme{Title: "Catppuccin Latte", Value: latte()}},
 		{"prg:theme.light", w.Theme{Title: "浅色", Value: ui.LightTheme()}},
 		{"prg:theme.dark", w.Theme{Title: "深色", Value: ui.DarkTheme()}},
 	} {

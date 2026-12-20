@@ -47,6 +47,11 @@ func prepareRoute(edge, source, target g.Object, start, end g.Point) (g.Object, 
 	points := [2]g.Point{start, end}
 	route := p.String("route")
 	copied := false
+	if source.Type == Text && p["strokeWidth"] == nil && source.Properties.Number("fontSize", 32) != 32 {
+		edge.Properties = maps.Clone(p)
+		copied = true
+		edge.Properties.Put("strokeWidth", source.Properties.Number("fontSize", 32)/16)
+	}
 	for i, node := range [2]g.Object{source, target} {
 		if preciseAnchor(node.Type) {
 			if exact, ok := anchorAt(p, i, node.Bounds); ok {

@@ -41,10 +41,15 @@ type Preset struct {
 }
 
 type Behavior struct {
-	FreeEndpoints    bool `json:"freeEndpoints,omitempty"`
-	FreeNewEndpoints bool `json:"freeNewEndpoints,omitempty"`
-	DisableCut       bool `json:"disableCut,omitempty"`
-	DisableRotation  bool `json:"disableRotation,omitempty"`
+	FreeEndpoints     bool `json:"freeEndpoints,omitempty"`
+	FreeNewEndpoints  bool `json:"freeNewEndpoints,omitempty"`
+	DisableCut        bool `json:"disableCut,omitempty"`
+	DisableRotation   bool `json:"disableRotation,omitempty"`
+	ManualCharacters  int  `json:"manualCharacters,omitempty"`
+	MouseEditAtEnd    bool `json:"mouseEditAtEnd,omitempty"`
+	KeyboardSelectAll bool `json:"keyboardSelectAll,omitempty"`
+	TabIndent         bool `json:"tabIndent,omitempty"`
+	EnterNewline      bool `json:"enterNewline,omitempty"`
 }
 type Binding struct {
 	Gesture       string
@@ -73,6 +78,7 @@ type Interaction interface {
 type Layout func(context.Context, []g.Object) (map[string]Rect, error)
 type Motion func(float64) float64
 type PropertyEditor struct {
+	Hidden              bool
 	Field, Label        string
 	Options             []string
 	Multiline, ReadOnly bool
@@ -308,7 +314,7 @@ func (v *View) BeginEdit(id string) error {
 	v.Cancel()
 	v.Select(id)
 	v.Editing = id
-	v.EditAtEnd = false
+	v.EditAtEnd = v.Behavior.MouseEditAtEnd
 	v.editOriginal = v.Text()
 	return nil
 }

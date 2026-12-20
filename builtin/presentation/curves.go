@@ -25,6 +25,27 @@ func symmetricCurve(out []r.Point, a, b r.Point, o r.Object, count int) []r.Poin
 	chord := b.Sub(a)
 	start := normal(o.Properties.String("sourcePort"), chord)
 	end := normal(o.Properties.String("targetPort"), a.Sub(b))
+	tip:=b
+	// The straight portion hidden by the decoration still belongs to the
+	// hit path. Begin bending only once the curve clears its outline.
+	arrow:=o.Properties.String("arrow")
+	if arrow!="none" {
+		size:=8*o.Properties.Number("strokeWidth",2)
+		clearance:=min(size*.5,chord.Length()/3)
+		switch o.Properties.String("arrowType") {
+		case "hollow-diamond","filled-diamond":
+			a=a.Add(start.Mul(min(size*2.4,chord.Length()/3)))
+			out=append(out,a)
+			clearance=0
+		case "hollow-triangle","filled-triangle":
+			clearance=min(size*1.8,chord.Length()/3)
+		}
+		if clearance>0 {
+			if arrow=="start" || arrow=="both" {a=a.Add(start.Mul(clearance));out=append(out,a)}
+			if arrow!="start" {b=b.Add(end.Mul(clearance))}
+		}
+	}
+	chord=b.Sub(a)
 	// When an endpoint faces the other node, its handle must fit in half
 	// the projected clearance. Outward-facing handles use half the chord.
 	reach := chord.Length() / 2
@@ -34,16 +55,20 @@ func symmetricCurve(out []r.Point, a, b r.Point, o r.Object, count int) []r.Poin
 		}
 	}
 	if reach < 1e-8 || start == end.Mul(-1) && start.X*chord.Y == start.Y*chord.X && start.X*chord.X+start.Y*chord.Y > 0 {
-		return append(out, b)
+		return append(out, tip)
 	}
 	count += count % 2
+	// Keep the endpoint tangents exact for arrowheads and handle hits.
+	lead := min(.5, reach/float64(count))
+	out = append(out, a.Add(start.Mul(lead)))
 	for i := 1; i < count; i++ {
 		t := float64(i) / float64(count)
 		u := 1 - t
 		offset := start.Mul(u).Add(end.Mul(t)).Mul(3 * t * u * reach)
 		out = append(out, a.Add(chord.Mul(t*t*(3-2*t))).Add(offset))
 	}
-	return append(out, b)
+	out=append(out,b.Add(end.Mul(lead)))
+	return append(out,tip)
 }
 
 func orthogonal(out []r.Point, a, b r.Point, o r.Object) []r.Point {

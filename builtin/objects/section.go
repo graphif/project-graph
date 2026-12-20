@@ -31,14 +31,13 @@ func groupSelection(ctx context.Context, in p.Invocation, _ p.Args) error {
 	if len(members) == 0 {
 		return fmt.Errorf("请先选择分组成员")
 	}
-	section, err := t.View.Catalog.Types.Create(Section, g.Point{})
+	section, _, err := t.View.Instantiate("prg:create.section", g.Point{}, members[0].Parent)
 	if err != nil {
 		return err
 	}
-	section.Parent = members[0].Parent
 	section.Bounds = box.Expand(28)
-	section.Bounds[1] -= 48
-	section.Bounds[3] += 48
+	section.Bounds[1] -= 60
+	section.Bounds[3] += 60
 	section.Bounds[2] = max(180, section.Bounds[2])
 	if err := t.Tx.Insert(section); err != nil {
 		return err
@@ -87,7 +86,7 @@ func collapse(o *g.Object, _ p.Args) error {
 			return err
 		}
 		o.Bounds[2] = max(120, min(o.Bounds[2], float64(len([]rune(o.Properties.String("text"))))*24+60))
-		o.Bounds[3] = 48
+		o.Bounds[3] = 60
 	}
 	return o.Properties.Put("collapsed", !collapsed)
 }

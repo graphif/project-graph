@@ -16,6 +16,7 @@ import (
 )
 
 type Options struct {
+	Canvas         CanvasStyle      `json:"canvas,omitempty"`
 	Profile        p.ID             `json:"profile,omitempty"`
 	Theme          string           `json:"theme"`
 	Policy         p.ID             `json:"lod"`
@@ -159,6 +160,7 @@ func (w *Workspace) apply(st *Stage) error {
 	v.Behavior = opt.Behavior
 	v.PresetDefaults = opt.PresetDefaults
 	st.Grid = resolved.Grid
+	st.Style = opt.Canvas
 	c := w.Editor.Defaults
 	c.Policy = resolved.Policy
 	v.Pipeline.Configure(c)

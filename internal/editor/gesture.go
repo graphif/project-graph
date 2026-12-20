@@ -190,7 +190,11 @@ func (v *View) PressModified(ctx context.Context, at Point, button, clicks int, 
 	if len(v.Selection) == 1 && !v.ReadOnly && gest.DragTool == "" {
 		e := v.Scene.Get(gest.Selection[0])
 		r := e.Bounds
-		if v.Catalog.Types.Can(e.Object, Resizable) && v.Camera.Screen(Point{X: r[0] + r[2], Y: r[1] + r[3]}).Sub(at).Length() < 9 {
+		resize := v.Camera.Screen(Point{X: r[0] + r[2], Y: r[1] + r[3]}).Sub(at).Length() < 9
+		if v.Catalog.Types.Can(e.Object, WidthMode) {
+			resize = e.Object.Properties.Number("width", 0) > 0 && (Rect{r[0] + r[2], r[1], 25, r[3]}).Contains(world)
+		}
+		if resize && v.Catalog.Types.Can(e.Object, Resizable) {
 			gest.Resize = true
 			gest.Hit = e.Object.ID
 			gest.Original = map[string]Rect{e.Object.ID: r}
@@ -309,6 +313,13 @@ func (v *View) Move(at Point) {
 		if gest.Resize {
 			r[2] = max(8, r[2]+delta.X)
 			r[3] = max(8, r[3]+delta.Y)
+			if entry := v.Scene.Nodes.Get(id); entry != nil && v.Catalog.Types.Can(entry.Object, WidthMode) {
+				if def, _ := v.Catalog.Types.Resolve(entry.Object.Type); def.Resize != nil {
+					if box, err := def.Resize(entry.Object.Clone(), r); err == nil {
+						r = box
+					}
+				}
+			}
 		} else {
 			r = r.Move(delta)
 		}

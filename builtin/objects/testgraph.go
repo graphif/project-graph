@@ -2,6 +2,7 @@ package objects
 
 import (
 	"context"
+	"fmt"
 	"math/rand/v2"
 	"strconv"
 	"time"
@@ -27,6 +28,10 @@ func createTestGraph(columns, rows int, connected bool) handler {
 		}
 
 		var nodes []g.Object
+		textType, ok := v.Catalog.Types.Resolve(Text)
+		if !ok || textType.Measure == nil {
+			return fmt.Errorf("文本节点预设不可用")
+		}
 		if connected {
 			nodes = make([]g.Object, count)
 		}
@@ -46,7 +51,7 @@ func createTestGraph(columns, rows int, connected bool) handler {
 				return err
 			}
 			node.Properties.Set("text", "节点 "+strconv.Itoa(i+1))
-			box := measure(node)
+			box := textType.Measure(node)
 			node.Bounds = box.Move(g.Point{X: x, Y: y}.Sub(box.Center()))
 			if err := target.Tx.Insert(node); err != nil {
 				return err

@@ -34,11 +34,14 @@ func fixed(w, h float64) func(g.Object) g.Rect {
 		return g.Rect{o.Bounds[0], o.Bounds[1], w, h}
 	}
 }
-func measure(o g.Object) g.Rect {
-	font := max(6, min(512, o.Properties.Number("fontSize", 32)))
-	limit := o.Properties.Number("width", 0)
+
+// TextMetrics is supplied by the native front end. Headless callers use
+// deterministic estimates when no platform shaper is available.
+type TextMetrics func(text, family string, weight int, size, wrap float64) (float64, int)
+
+func estimateText(text, _ string, _ int, font, wrap float64) (float64, int) {
 	longest, lines := 0., 0
-	for _, line := range strings.Split(o.Properties.String("text"), "\n") {
+	for _, line := range strings.Split(text, "\n") {
 		size := 0.
 		for _, r := range line {
 			switch {
@@ -53,17 +56,33 @@ func measure(o g.Object) g.Rect {
 			}
 		}
 		longest = max(longest, size)
-		if limit > 28 {
-			lines += max(1, int(math.Ceil(size/(limit-28))))
+		if wrap > 0 {
+			lines += max(1, int(math.Ceil(size/wrap)))
 		} else {
 			lines++
 		}
 	}
-	width := max(font, longest) + 28
-	if limit > 28 {
-		width = limit
+	return longest, lines
+}
+
+func measureText(o g.Object, metrics TextMetrics) g.Rect {
+	font := max(6, min(512, o.Properties.Number("fontSize", 32)))
+	padding := font * 14 / 32
+	width := o.Properties.Number("width", 0)
+	wrap := 0.
+	if width > 0 {
+		width = max(75, 2*padding+font, width)
+		wrap = width - 2*padding
 	}
-	return g.Rect{o.Bounds[0], o.Bounds[1], width, float64(lines)*font*1.35 + 28}
+	text := o.Properties.String("text")
+	longest, lines := 0., 1
+	if text != "" {
+		longest, lines = metrics(text, o.Properties.String("fontFamily"), int(o.Properties.Number("fontWeight", 400)), font, wrap)
+	}
+	if width <= 0 {
+		width = longest + 2*padding
+	}
+	return g.Rect{o.Bounds[0], o.Bounds[1], width, float64(max(1, lines))*font*1.5 + 2*padding}
 }
 func port(o g.Object, at g.Point, out bool) (g.Point, bool) {
 	c := o.Bounds.Center()
@@ -81,7 +100,8 @@ func props(fields map[string]string) g.Props {
 	}
 	return out
 }
-func types() []g.Type {
+func types(metrics TextMetrics) []g.Type {
+	measure := func(o g.Object) g.Rect { return measureText(o, metrics) }
 	defs := []g.Type{
 		{ID: "prg:object", Version: 1, Caps: map[g.ID]bool{e.Selectable: true, e.Styleable: true, "prg:cuttable": true, "prg:lockable": true, "prg:exportable": true}, Schema: map[string]string{"color": "string", "details": "string", "locked": "boolean", "tags": "array"}, Allows: func(o g.Object, cap g.ID) bool {
 			if cap == e.Resizable && o.Properties.Flag("collapsed") {
@@ -91,22 +111,22 @@ func types() []g.Type {
 		}},
 		{ID: "prg:entity", Parent: "prg:object", Version: 1, Caps: map[g.ID]bool{e.Movable: true, e.Containable: true, e.Resizable: true}},
 		{ID: "prg:node", Parent: "prg:entity", Version: 1, Caps: map[g.ID]bool{e.Connectable: true, e.Editable: true}, TextKey: "text", Schema: map[string]string{"text": "string", "stroke": "string", "borderStyle": "string"}, Port: port, Measure: fixed(240, 140), Renderer: "prg:render.node"},
-		{ID: Text, Parent: "prg:node", Version: 1, Title: "文本节点", Caps: map[g.ID]bool{e.WidthMode: true}, Schema: map[string]string{"width": "number", "fontSize": "number"}, Defaults: g.Props{"fontSize": json.RawMessage("32")}, Measure: measure, Resize: func(o g.Object, r g.Rect) (g.Rect, error) {
-			if err := o.Properties.Put("width", max(40, r[2])); err != nil {
+		{ID: Text, Parent: "prg:node", Version: 1, Title: "文本节点", Caps: map[g.ID]bool{e.WidthMode: true}, Schema: map[string]string{"width": "number", "fontSize": "number", "fontFamily": "string", "fontWeight": "number"}, Defaults: g.Props{"fontSize": json.RawMessage("32")}, Measure: measure, Resize: func(o g.Object, r g.Rect) (g.Rect, error) {
+			if err := o.Properties.Put("width", max(75, r[2])); err != nil {
 				return r, err
 			}
 			o.Bounds = r
 			return measure(o), nil
 		}},
-		{ID: Point, Parent: "prg:node", Version: 1, Title: "连接点", Caps: map[g.ID]bool{e.Editable: false, e.Resizable: false}, Measure: fixed(20, 20),
+		{ID: Point, Parent: "prg:node", Version: 1, Title: "连接点", Caps: map[g.ID]bool{e.Editable: false, e.Resizable: false}, Measure: fixed(30, 30),
 			Port: func(o g.Object, _ g.Point, _ bool) (g.Point, bool) { return o.Bounds.Center(), true },
 			Hit:  func(o g.Object, p g.Point) bool { return o.Bounds.Center().Sub(p).Length() <= o.Bounds[2]/2 }},
 		{ID: Section, Parent: "prg:node", Version: 1, Title: "分组", Caps: map[g.ID]bool{e.Container: true, "prg:collapsible": true}, Defaults: props(map[string]string{"text": "分组"}), Measure: fixed(520, 360), Interior: func(o g.Object, p g.Point) bool {
-			return !o.Properties.Flag("collapsed") && p.Y > o.Bounds[1]+48 && o.Bounds.Expand(-5).Contains(p)
+			return !o.Properties.Flag("collapsed") && p.Y > o.Bounds[1]+60 && o.Bounds.Expand(-5).Contains(p)
 		}},
 		{ID: Ink, Parent: "prg:entity", Version: 1, Title: "画笔", Renderer: "prg:render.node", Hit: hitInk, Resize: resizeInk, Schema: map[string]string{"points": "array", "strokeWidth": "number"}},
 		{ID: "prg:association", Parent: "prg:object", Version: 1, Caps: map[g.ID]bool{e.Editable: true}, TextKey: "text", Renderer: "prg:render.edge", Directions: edgeDirections, PrepareRoute: prepareRoute, Envelope: edgeEnvelope,
-			Schema: map[string]string{"text": "string", "route": "string", "arrow": "string", "strokeWidth": "number", "endpoint": "string", "sourcePort": "string", "targetPort": "string", "offset": "number", "tension": "number", "alpha": "number", "controls": "array", "textPosition": "number", "lineType": "string"}, Defaults: props(map[string]string{"route": "curve", "arrow": "end"}), Check: func(o g.Object) error {
+			Schema: map[string]string{"text": "string", "route": "string", "arrow": "string", "arrowType": "string", "strokeWidth": "number", "endpoint": "string", "sourcePort": "string", "targetPort": "string", "offset": "number", "tension": "number", "alpha": "number", "controls": "array", "textPosition": "number", "lineType": "string"}, Defaults: props(map[string]string{"route": "curve", "arrow": "end"}), Check: func(o g.Object) error {
 				if len(o.Ends) < 2 {
 					return fmt.Errorf("连线缺少端点")
 				}
@@ -154,8 +174,11 @@ func types() []g.Type {
 	return defs
 }
 func Register(c *e.Catalog) (p.Release, error) {
+	return RegisterWithText(c, estimateText)
+}
+func RegisterWithText(c *e.Catalog, metrics TextMetrics) (p.Release, error) {
 	var group p.Group
-	defs := types()
+	defs := types(metrics)
 	if c.Types == nil {
 		c.Types = new(g.Types)
 	}

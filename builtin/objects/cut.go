@@ -51,7 +51,7 @@ func (c *cutter) Move(end g.Point) {
 			if edges {
 				for i := 1; i < len(o.Ends); i++ {
 					c.path = v.Scene.Route(o, i, router, r.Full, c.path[:0])
-					if crossesPath(c.start, end, c.path, o.Properties.Number("strokeWidth", 3)/2) {
+					if crossesPath(c.start, end, c.path, o.Properties.Number("strokeWidth", 2)/2) {
 						c.guide.Highlight[o.ID] = true
 						break
 					}

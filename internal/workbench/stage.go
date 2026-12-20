@@ -13,6 +13,7 @@ import (
 )
 
 type Stage struct {
+	Style              CanvasStyle
 	Display, Temporary Display
 	theme              *ui.Context
 	View               *e.View
@@ -101,24 +102,51 @@ func (a *Stage) editText() {
 	o := item.Object
 	z := float32(v.Camera.Zoom())
 	font := float32(o.Properties.Number("fontSize", 32)) * z
+	lineHeight := float32(1.5)
+	padding := font * 14 / 32
+	foreground := color(o.Properties.String("color"), s.Transparent)
+	if foreground.A != 255 {
+		foreground = a.theme.Theme().Resolve(s.Palette.Background)
+	}
+	ink := contrast(foreground)
 	initial := o.Bounds
 	bg := s.Transparent
+	var labelCenter g.Point
 	if len(o.Ends) > 1 {
 		router, _ := v.Catalog.Render.Routers.Get(v.Pipeline.Config.Router)
 		path := v.Scene.Route(o, 1, router, r.Full, nil)
 		if len(path) > 1 {
-			pos := labelPoint(path, o.Properties.Number("textPosition", .5))
-			initial = g.Rect{pos.X - 100, pos.Y - 22, 200, 44}
+			labelCenter = labelPoint(path, o.Properties.Number("textPosition", .5))
 		}
-		font = 18 * z
+		width := o.Properties.Number("strokeWidth", 2)
+		if source := v.Scene.Nodes.Get(o.Ends[0]); source != nil && o.Properties["strokeWidth"] == nil && v.Catalog.Types.Can(source.Object, e.WidthMode) {
+			width = source.Object.Properties.Number("fontSize", 32) / 16
+		}
+		font = float32(16*width) * z
+		lineHeight = 1.2
+		padding = 4 * z
+		ink = color(o.Properties.String("color"), s.Palette.TextMuted)
 		bg = s.Palette.Background
 	} else if v.Catalog.Types.Can(o, e.Container) {
-		initial[3] = 48
-		font = 24 * z
+		initial[3] = 60
+		lineHeight = 1
+	}
+	style := textStyle(o.Properties.String("fontFamily"), int(o.Properties.Number("fontWeight", 400)), max(1, min(512, font)), lineHeight)
+	labelBox := func(value string) g.Rect {
+		layout := a.theme.ShapeText(value, style, 0)
+		w, h := float64(max(font, layout.Width)+padding*2)/float64(z), float64(max(lineHeight*font, layout.Height)+padding*2)/float64(z)
+		return g.Rect{labelCenter.X - w/2, labelCenter.Y - h/2, w, h}
+	}
+	if len(o.Ends) > 1 {
+		initial = labelBox(a.Text.Peek())
 	}
 	box := ui.NewSignal(initial)
 	ui.Watch(a.Text.Get, func(value, _ string) {
-		if v.Editing != id || len(o.Ends) > 1 || v.Catalog.Types.Can(o, e.Container) {
+		if v.Editing != id || v.Catalog.Types.Can(o, e.Container) {
+			return
+		}
+		if len(o.Ends) > 1 {
+			box.Set(labelBox(value))
 			return
 		}
 		box.Set(v.PreviewText(value))
@@ -131,7 +159,7 @@ func (a *Stage) editText() {
 			a.Canvas.Focus()
 		}
 	}
-	a.Input = ui.TextArea(a.Text).OnTextKey(func(k ui.TextKey) bool {
+	a.Input = ui.TextAreaBase(a.Text).OnSubmit(finish).OnTextKey(func(k ui.TextKey) bool {
 		if a.Input.Composing() {
 			return false
 		}
@@ -145,21 +173,25 @@ func (a *Stage) editText() {
 		}
 		if k.Key == ui.KeyTab && k.Mods == 0 {
 			start, end := a.Input.TextSelection()
+			if v.Behavior.TabIndent {
+				a.Input.ReplaceText(start, end, "\t")
+				return true
+			}
 			a.Refresh(v.ContinueText(context.Background(), a.Text.Peek(), max(start, end)))
 			return true
 		}
-		if k.Key == ui.KeyEnter && k.Mods == 0 {
+		if k.Key == ui.KeyEnter && k.Mods == 0 && !v.Behavior.EnterNewline {
 			finish()
 			return true
 		}
 		return false
 	})
-	a.Input.Label("编辑对象文字").FocusRing(false).Style(s.Position(s.Absolute), s.MinWidth(0), s.MinHeight(0), s.BorderWidth(0), s.Radius(0), s.Background(bg), s.Focused(s.BorderWidth(0), s.Background(bg)), s.FontSize(max(1, min(512, font))), s.LineHeight(1.35), s.Dynamic(func() s.Attr {
+	a.Input.Label("编辑对象文字").FocusRing(false).Style(s.Position(s.Absolute), s.MinWidth(0), s.MinHeight(0), s.Background(bg), s.TextColor(ink), style, s.Dynamic(func() s.Attr {
 		r := box.Get()
 		at := v.Camera.Screen(g.Point{X: r[0], Y: r[1]})
 		width, height := float32(r[2])*z, float32(r[3])*z
-		padding := min(14*z, max(0, (height-1.35*font)/2))
-		return s.Of(s.Left(float32(at.X)), s.Top(float32(at.Y)), s.Width(width), s.Height(height), s.Padding(padding, 12*z))
+		width = max(width, 2*padding+font)
+		return s.Of(s.Left(float32(at.X)), s.Top(float32(at.Y)), s.Width(width+2), s.Height(height+1), s.Padding(padding))
 	})).OnFocus(func(focus bool) {
 		if !focus && a.Editing.Peek() == id && v.Editing == id {
 			a.Refresh(a.Finish())

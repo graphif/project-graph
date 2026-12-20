@@ -73,7 +73,7 @@ func newDesktop(dir string) (*desktop, error) {
 		return nil, err
 	}
 	catalog := new(e.Catalog)
-	if _, err := objects.Register(catalog); err != nil {
+	if _, err := objects.RegisterWithText(catalog, w.MeasureText); err != nil {
 		return nil, err
 	}
 	svc := &d.Service{Resources: store, Types: catalog.Types, Default: "prg:format.prg"}
@@ -84,7 +84,7 @@ func newDesktop(dir string) (*desktop, error) {
 	if err != nil {
 		return nil, err
 	}
-	app := &desktop{remote: remote, documents: svc, settings: uri, dir: dir, options: w.Options{Theme: "跟随系统", Policy: presentation.Screen, Grid: true, Timeout: 800}}
+	app := &desktop{remote: remote, documents: svc, settings: uri, dir: dir, options: w.Options{Theme: "prg:theme.mocha", Policy: presentation.Screen, Grid: true, Timeout: 800}}
 	file, _, err := store.Open(context.Background(), uri)
 	if err == nil {
 		defer file.Close()

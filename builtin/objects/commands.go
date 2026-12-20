@@ -75,7 +75,9 @@ func commands(c *e.Catalog, group *p.Group) error {
 		if err := v.BeginEdit(in.Selection[0]); err != nil {
 			return err
 		}
-		v.EditAtEnd = in.Source == "keyboard" && v.Catalog.Types.Can(v.Scene.Get(v.Editing).Object, e.WidthMode)
+		if in.Source == "keyboard" {
+			v.EditAtEnd = !v.Behavior.KeyboardSelectAll && v.Catalog.Types.Can(v.Scene.Get(v.Editing).Object, e.WidthMode)
+		}
 		return nil
 	})
 	register("prg:editor.delete-selection", "删除选中对象", "trash", "prg:selection.count > 0", true, remove)
@@ -138,19 +140,25 @@ func commands(c *e.Catalog, group *p.Group) error {
 			}))
 		}
 	}
-	register("prg:text.toggle-width", "切换自动宽度", "width", "prg:selection.width-mode > 0", true, each(e.WidthMode, func(o *g.Object, args p.Args) error {
-		if o.Properties.Number("width", 0) > 0 {
-			delete(o.Properties, "width")
-		} else {
-			if err := o.Properties.Put("width", o.Properties.Number("fontSize", 32)*12+28); err != nil {
-				return err
+	register("prg:text.toggle-width", "切换自动宽度", "width", "prg:selection.width-mode > 0", true, func(ctx context.Context, in p.Invocation, args p.Args) error {
+		chars := e.From(in).View.Behavior.ManualCharacters
+		if chars < 3 {
+			chars = 10
+		}
+		return each(e.WidthMode, func(o *g.Object, args p.Args) error {
+			if o.Properties.Number("width", 0) > 0 {
+				delete(o.Properties, "width")
+			} else {
+				if err := o.Properties.Put("width", o.Properties.Number("fontSize", 32)*(float64(chars)+28./32)); err != nil {
+					return err
+				}
 			}
-		}
-		if def, ok := c.Types.Resolve(o.Type); ok && def.Measure != nil {
-			o.Bounds = def.Measure(*o)
-		}
-		return nil
-	}))
+			if def, ok := c.Types.Resolve(o.Type); ok && def.Measure != nil {
+				o.Bounds = def.Measure(*o)
+			}
+			return nil
+		})(ctx, in, args)
+	})
 	register("prg:graph.node.set-color", "设置颜色", "palette", "hasCapability('prg:styleable')", true, each(e.Styleable, func(o *g.Object, args p.Args) error { o.Properties.Set("color", args["color"]); return nil }))
 	register("prg:graph.edge.reverse", "反转方向", "reverse", "prg:selection.edges > 0", true, each(e.Styleable, func(o *g.Object, args p.Args) error {
 		if len(o.Ends) == 2 {
