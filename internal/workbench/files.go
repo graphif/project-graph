@@ -229,7 +229,11 @@ func (w *Window) schedule() {
 	if w.Draft == nil || w.lifetime.Err() != nil {
 		return
 	}
-	w.timer = time.AfterFunc(20*time.Second, func() {
+	delay := w.Options.RecoverySeconds
+	if delay <= 0 {
+		delay = 20
+	}
+	w.timer = time.AfterFunc(time.Duration(delay)*time.Second, func() {
 		w.Context.Post(func() {
 			var jobs []*d.Handle
 			for _, tab := range w.Tabs {

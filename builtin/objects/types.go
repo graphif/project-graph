@@ -200,10 +200,23 @@ func RegisterWithText(c *e.Catalog, metrics TextMetrics) (p.Release, error) {
 			name = "spline"
 		}
 		preset := e.Preset{Type: def.ID, Title: def.Title, Relation: def.Parent == "prg:association"}
+		if preset.Relation {
+			preset.Icon = "link"
+			preset.Settings = []string{"lineType", "arrow", "arrowType", "color"}
+			if def.ID == Line {
+				preset.Settings = append(preset.Settings, "route")
+			}
+		}
 		if def.Caps[e.Reconnectable] {
 			preset.Trace = traceAnchors
 		}
 		switch def.ID {
+		case Text:
+			preset.Icon = "text"
+			preset.Settings = []string{"fontSize", "fontWeight", "fontFamily", "borderStyle", "color", "stroke"}
+		case Section:
+			preset.Icon = "group"
+			preset.Settings = []string{"borderStyle", "color", "stroke"}
 		case Image:
 			preset.Extensions = []string{"png", "jpeg", "jpg", "webp", "bmp", "gif"}
 			preset.Image = true

@@ -16,19 +16,22 @@ import (
 )
 
 type Options struct {
-	Canvas         CanvasStyle      `json:"canvas,omitempty"`
-	Profile        p.ID             `json:"profile,omitempty"`
-	Theme          string           `json:"theme"`
-	Policy         p.ID             `json:"lod"`
-	Grid           bool             `json:"grid"`
-	Keyboard       bool             `json:"keyboard"`
-	Reduced        bool             `json:"reducedMotion"`
-	Timeout        int              `json:"timeoutMs"`
-	Keys           []p.Binding      `json:"keybindings,omitempty"`
-	Rules          []e.Binding      `json:"gestures,omitempty"`
-	Behavior       e.Behavior       `json:"behavior,omitempty"`
-	PresetDefaults map[p.ID]g.Props `json:"presetDefaults,omitempty"`
-	Menus          m.Overrides      `json:"menus"`
+	Detail          DetailOptions    `json:"detail,omitempty"`
+	RecoverySeconds int              `json:"recoverySeconds,omitempty"`
+	Canvas          CanvasStyle      `json:"canvas,omitempty"`
+	Profile         p.ID             `json:"profile,omitempty"`
+	Theme           string           `json:"theme"`
+	Policy          p.ID             `json:"lod"`
+	Grid            bool             `json:"grid"`
+	Keyboard        bool             `json:"keyboard"`
+	Reduced         bool             `json:"reducedMotion"`
+	Timeout         int              `json:"timeoutMs"`
+	Keys            []p.Binding      `json:"keybindings,omitempty"`
+	DisabledKeys    map[p.ID]bool    `json:"disabledKeys,omitempty"`
+	Rules           []e.Binding      `json:"gestures,omitempty"`
+	Behavior        e.Behavior       `json:"behavior,omitempty"`
+	PresetDefaults  map[p.ID]g.Props `json:"presetDefaults,omitempty"`
+	Menus           m.Overrides      `json:"menus"`
 }
 type Tab struct {
 	Handle  *d.Handle
@@ -53,21 +56,22 @@ func (t *Tab) Title() string {
 }
 
 type Workspace struct {
-	Display   Display
-	Themes    p.Registry[Theme]
-	Profiles  p.Registry[Profile]
-	Editor    *e.Catalog
-	Menus     *m.Catalog
-	Documents *d.Service
-	Draft     func(string) base.URI
-	Tabs      []*Tab
-	Current   *Tab
-	Options   Options
-	Report    func(error)
-	Changed   func()
-	Attach    func(*Stage)
-	Observe   func(*Tab) p.Release
-	next      int
+	Display    Display
+	Themes     p.Registry[Theme]
+	Profiles   p.Registry[Profile]
+	Editor     *e.Catalog
+	Menus      *m.Catalog
+	PieCommand p.ID
+	Documents  *d.Service
+	Draft      func(string) base.URI
+	Tabs       []*Tab
+	Current    *Tab
+	Options    Options
+	Report     func(error)
+	Changed    func()
+	Attach     func(*Stage)
+	Observe    func(*Tab) p.Release
+	next       int
 }
 
 func (w *Workspace) New(ctx context.Context) error {
@@ -151,29 +155,63 @@ func (w *Workspace) apply(st *Stage) error {
 	if err != nil {
 		return err
 	}
-	if err := v.Bind(w.keys(opt), time.Duration(opt.Timeout)*time.Millisecond); err != nil {
+	if err := v.ConfigureKeys(w.keys(opt), opt.DisabledKeys, time.Duration(opt.Timeout)*time.Millisecond); err != nil {
 		return err
 	}
 	v.KeyboardOnly = opt.Keyboard
 	v.ReduceMotion = resolved.Reduced
 	v.Rules = opt.Rules
 	v.Behavior = opt.Behavior
+	if opt.Canvas.Snap {
+		v.Behavior.SnapSpacing = opt.Canvas.spacing()
+	}
+	v.Camera.Step = 1 + float64(opt.Canvas.ZoomPercent)/100
+	v.Camera.Response = float64(opt.Canvas.ZoomResponse) / 1000
 	v.PresetDefaults = opt.PresetDefaults
 	st.Grid = resolved.Grid
 	st.Style = opt.Canvas
 	c := w.Editor.Defaults
 	c.Policy = resolved.Policy
+	c.Disabled = opt.Detail.Disabled
+	c.MinText, c.MinLabel, c.MinImage = opt.Detail.thresholds()
+	if opt.Detail.Hysteresis != nil {
+		c.Hysteresis = *opt.Detail.Hysteresis
+	}
+	if opt.Detail.Preserve != nil {
+		c.PreserveSelection = *opt.Detail.Preserve
+	}
 	v.Pipeline.Configure(c)
 	return nil
 }
-func (w *Workspace) Apply(opt Options) error {
+func (w *Workspace) Validate(opt Options) error {
 	if opt.Timeout < 0 || opt.Timeout > 60000 {
 		return fmt.Errorf("序列等待时间须在 0 至 60000 毫秒之间")
 	}
 	if err := w.Menus.Validate(opt.Menus); err != nil {
 		return err
 	}
-	if _, err := p.NewKeys(w.keys(opt), time.Duration(opt.Timeout)*time.Millisecond); err != nil {
+	if err := w.validatePresets(opt); err != nil {
+		return err
+	}
+	for _, b := range opt.Keys {
+		if err := validateBinding(w.Editor.Commands.Get, b); err != nil {
+			return err
+		}
+	}
+	if _, err := w.Editor.Keys(w.keys(opt), opt.DisabledKeys, time.Duration(opt.Timeout)*time.Millisecond); err != nil {
+		return err
+	}
+	for _, tab := range w.Tabs {
+		for _, st := range tab.Stages {
+			if _, err := w.resolve(st, opt); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+func (w *Workspace) Apply(opt Options) error {
+	if err := w.Validate(opt); err != nil {
 		return err
 	}
 	w.Options = opt

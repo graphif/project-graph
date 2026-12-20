@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -22,7 +23,7 @@ type Stage struct {
 	Text               *ui.Signal[string]
 	Editing            *ui.Signal[string]
 	Error              func(error)
-	Context            func(ui.Point, string)
+	Context            func(ui.Point, g.Point, string)
 	Focus              func()
 	Update             func()
 	Intercept          func(string, bool) bool
@@ -105,9 +106,6 @@ func (a *Stage) editText() {
 	lineHeight := float32(1.5)
 	padding := font * 14 / 32
 	foreground := color(o.Properties.String("color"), s.Transparent)
-	if foreground.A != 255 {
-		foreground = a.theme.Theme().Resolve(s.Palette.Background)
-	}
 	ink := contrast(foreground)
 	initial := o.Bounds
 	bg := s.Transparent
@@ -186,12 +184,16 @@ func (a *Stage) editText() {
 		}
 		return false
 	})
-	a.Input.Label("编辑对象文字").FocusRing(false).Style(s.Position(s.Absolute), s.MinWidth(0), s.MinHeight(0), s.Background(bg), s.TextColor(ink), style, s.Dynamic(func() s.Attr {
+	a.Input.Label("编辑对象文字").FocusRing(false).Style(s.Position(s.Absolute), s.MinWidth(0), s.MinHeight(0), s.Background(bg), style, s.Dynamic(func() s.Attr {
+		textColor := ink
+		if foreground.A != 255 && len(o.Ends) < 2 {
+			textColor = contrast(a.theme.Theme().Resolve(s.Palette.Background))
+		}
 		r := box.Get()
 		at := v.Camera.Screen(g.Point{X: r[0], Y: r[1]})
 		width, height := float32(r[2])*z, float32(r[3])*z
 		width = max(width, 2*padding+font)
-		return s.Of(s.Left(float32(at.X)), s.Top(float32(at.Y)), s.Width(width+2), s.Height(height+1), s.Padding(padding))
+		return s.Of(s.TextColor(textColor), s.Left(float32(at.X)), s.Top(float32(at.Y)), s.Width(width+2), s.Height(height+1), s.Padding(padding))
 	})).OnFocus(func(focus bool) {
 		if !focus && a.Editing.Peek() == id && v.Editing == id {
 			a.Refresh(a.Finish())
@@ -232,16 +234,32 @@ func (a *Stage) pointer(ev ui.PointerEvent) {
 		if menu && a.Context != nil {
 			router, _ := v.Catalog.Render.Routers.Get(v.Pipeline.Config.Router)
 			hit, _ := v.Scene.Hit(v.Camera.World(p), 5/v.Camera.Zoom(), router)
-			a.Context(ev.Window, hit)
+			a.Context(ev.Window, p, hit)
 		}
 	case ui.PointerCancel:
 		v.Cancel()
 	}
 	a.Refresh(err)
 }
+
+type WheelRule struct {
+	Mode    string `json:"mode,omitempty"`
+	Reverse bool   `json:"reverse,omitempty"`
+}
+
+func (style CanvasStyle) wheel(i int) WheelRule {
+	rule := style.Wheels[i]
+	if rule.Mode == "" {
+		rule.Mode = [...]string{"zoom", "moveX", "none", "none"}[i]
+	}
+	return rule
+}
 func (a *Stage) scroll(ev ui.ScrollEvent) bool {
 	v := a.View
 	if v.Editing != "" {
+		if v.Behavior.KeepEditingOnWheel {
+			return true
+		}
 		if err := a.Finish(); err != nil {
 			a.Error(err)
 			return true
@@ -252,66 +270,60 @@ func (a *Stage) scroll(ev ui.ScrollEvent) bool {
 		return true
 	}
 	dx, dy := ev.Distance()
-	if ev.Precise {
+	index := 0
+	switch {
+	case ev.Mods&ui.Shift != 0:
+		index = 1
+	case ev.Mods&(ui.Ctrl|ui.Super) != 0:
+		index = 2
+	case ev.Mods&ui.Alt != 0:
+		index = 3
+	}
+	rule := a.Style.wheel(index)
+	if ev.Precise && index == 0 {
+		rule = WheelRule{Mode: "move"}
+	}
+	if rule.Reverse {
+		dx, dy = -dx, -dy
+	}
+	switch rule.Mode {
+	case "move":
 		v.Camera.Pan(g.Point{X: -float64(dx), Y: -float64(dy)})
-	} else {
+	case "moveX":
+		v.Camera.Pan(g.Point{X: -float64(dx + dy)})
+	case "zoom":
 		// An idle canvas has no frame clock. Start the spring on the next paint.
 		var now time.Time
 		if v.Camera.Moving() {
 			now = v.Last
 		}
-		v.Camera.Wheel(g.Point{X: float64(ev.X), Y: float64(ev.Y)}, -float64(dy)/40, now)
+		center := g.Point{X: float64(ev.X), Y: float64(ev.Y)}
+		if a.Style.CenterZoom {
+			center = v.Camera.Size.Mul(.5)
+		}
+		v.Camera.Wheel(center, -float64(dy)/40, now)
+	default:
+		return true
 	}
 	a.Canvas.Repaint()
 	return true
 }
 func keyName(ev ui.KeyEvent) string {
-	var key string
-	switch {
-	case ev.Key >= ui.KeyA && ev.Key <= ui.KeyZ:
-		key = string('a' + rune(ev.Key-ui.KeyA))
-	case ev.Key >= ui.Key0 && ev.Key <= ui.Key9:
-		key = string('0' + rune(ev.Key-ui.Key0))
+	// On the Chinese layout the physical backquote key can type a middle dot.
+	if ev.Code == ui.CodeBackquote {
+		ev.Key = ui.KeyBackquote
 	}
-	switch ev.Key {
-	case ui.KeyBackspace:
-		key = "backspace"
-	case ui.KeyLeft:
-		key = "left"
-	case ui.KeyRight:
-		key = "right"
-	case ui.KeyUp:
-		key = "up"
-	case ui.KeyDown:
-		key = "down"
-	case ui.KeyTab:
-		key = "tab"
-	case ui.KeyEscape:
-		key = "escape"
-	case ui.KeyEnter:
-		key = "enter"
-	case ui.KeySpace:
-		key = "space"
-	case ui.KeyDelete:
-		key = "delete"
+	shortcut := ui.KeyShortcut{Key: ev.Key, Mods: ev.Mods}
+	if name := shortcut.Accelerator(); name != "" {
+		return strings.ToLower(name)
 	}
-	// USB HID 0x35 is the physical backquote key, including the Chinese middle dot layout.
-	if ev.Code == 0x35 {
-		key = "backquote"
+	// These keys are available to the canvas but not to system menus.
+	name := map[ui.Key]string{ui.KeyBackquote: "backquote", ui.KeyInsert: "insert", ui.KeySemicolon: ";", ui.KeyQuote: "'", ui.KeyBracketLeft: "[", ui.KeyBracketRight: "]", ui.KeyBackslash: "\\", ui.KeyBack: "back", ui.KeyForward: "forward"}[ev.Key]
+	if name == "" {
+		return ""
 	}
-	if ev.Mods&ui.Ctrl != 0 {
-		key = "ctrl+" + key
-	}
-	if ev.Mods&ui.Shift != 0 {
-		key = "shift+" + key
-	}
-	if ev.Mods&ui.Alt != 0 {
-		key = "alt+" + key
-	}
-	if ev.Mods&ui.Super != 0 {
-		key = "meta+" + key
-	}
-	return key
+	shortcut.Key = ui.KeyA
+	return strings.ToLower(strings.TrimSuffix(shortcut.Accelerator(), "A")) + name
 }
 func (a *Stage) key(ev ui.KeyEvent, down bool) bool {
 	if a.Editing.Peek() != "" {
@@ -328,6 +340,19 @@ func (a *Stage) key(ev ui.KeyEvent, down bool) bool {
 		return true
 	}
 	v := a.View
+	if down && a.Context != nil && v.Gesture == nil && (ev.Key == ui.KeyContextMenu && ev.Mods == 0 || ev.Key == ui.KeyF10 && ev.Mods == ui.Shift) {
+		at := v.Camera.Size.Mul(.5)
+		hit := ""
+		if selected := v.Selected(); len(selected) > 0 {
+			hit = selected[0]
+			if object := v.Scene.Get(hit); object != nil {
+				at = v.Camera.Screen(object.Bounds.Center())
+			}
+		}
+		b := a.Canvas.Bounds()
+		a.Context(ui.Point{X: b.X + min(b.W, max(0, float32(at.X))), Y: b.Y + min(b.H, max(0, float32(at.Y)))}, at, hit)
+		return true
+	}
 	now := time.Now()
 	a.Refresh(v.Key(context.Background(), key, down, now))
 	keys := v.Keys

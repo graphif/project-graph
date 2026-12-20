@@ -167,6 +167,7 @@ type Invocation struct {
 type Command struct {
 	Title         string
 	Icon          string
+	Arguments     []Argument
 	Category      string
 	Checked       When
 	Transactional bool
@@ -175,6 +176,14 @@ type Command struct {
 	Validate      func(Args) error
 	Run           func(context.Context, Invocation, Args) error
 	Hold          func(Invocation, Args) (Release, error)
+}
+
+// Argument describes a named input for native action editors. Validate is
+// authoritative for all invocation paths, including imported bindings.
+type Argument struct {
+	Key, Label, Default string
+	Options             []string
+	Color               bool
 }
 type Commands struct{ Registry[Command] }
 

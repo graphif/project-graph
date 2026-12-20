@@ -3,10 +3,12 @@ package workbench
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
 	p "github.com/graphif/project-graph/internal/platform"
+	m "github.com/graphif/project-graph/internal/workbench/menus"
 )
 
 type Theme struct {
@@ -31,7 +33,9 @@ type Effective struct {
 }
 
 func (w *Workspace) Effective(st *Stage) (Effective, error) {
-	opt := w.Options
+	return w.resolve(st, w.Options)
+}
+func (w *Workspace) resolve(st *Stage, opt Options) (Effective, error) {
 	result := Effective{Grid: opt.Grid, Reduced: opt.Reduced, Policy: opt.Policy, GridSource: "用户", ReducedSource: "用户", PolicySource: "用户"}
 	if result.Policy == "" {
 		result.Policy = w.Editor.Defaults.Policy
@@ -68,10 +72,27 @@ func (w *Workspace) Effective(st *Stage) (Effective, error) {
 	return result, nil
 }
 func (w *Workspace) keys(opt Options) []p.Binding {
-	if profile, ok := w.Profiles.Get(opt.Profile); ok {
-		return append(slices.Clone(opt.Keys), profile.Keys...)
+	var bindings []p.Binding
+	if w.PieCommand != "" {
+		ids := w.Menus.Menus.IDs()
+		for _, id := range slices.Sorted(maps.Keys(opt.Menus.Definitions)) {
+			if !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+		for _, id := range ids {
+			def, _ := w.Menus.Definition(id, opt.Menus)
+			if def.Surface != m.Pie || def.Trigger == "" || def.Disabled || def.Nested {
+				continue
+			}
+			bindings = append(bindings, p.Binding{Key: def.Trigger, Condition: def.When, Continuous: true, Exclusive: true, Action: p.Action{Command: w.PieCommand, Args: p.Args{"menu": string(id)}}})
+		}
 	}
-	return opt.Keys
+	bindings = append(bindings, opt.Keys...)
+	if profile, ok := w.Profiles.Get(opt.Profile); ok {
+		bindings = append(bindings, profile.Keys...)
+	}
+	return bindings
 }
 func (w *Window) setTheme() {
 	id := w.Options.Theme

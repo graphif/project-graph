@@ -171,13 +171,17 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 			group.Add(stop)
 		}
 	}
-	stop, err := catalog.Commands.Register("prg", "prg:menu.open", p.Command{Title: "打开饼盘", Icon: "menu", Hold: func(in p.Invocation, _ p.Args) (p.Release, error) { win.Pie(in.Trigger); return nil, nil }})
-	if err != nil {
-		group.Close()
-		return nil, err
-	}
-	group.Add(stop)
-	stop, err = catalog.Bindings.Register("prg", "prg:menu.open", p.Binding{Key: "q", Continuous: true, Action: p.Action{Command: "prg:menu.open"}})
+	win.PieCommand = "prg:menu.open"
+	stop, err := catalog.Commands.Register("prg", win.PieCommand, p.Command{Title: "打开饼盘", Icon: "menu",
+		Run: func(_ context.Context, _ p.Invocation, args p.Args) error {
+			win.OpenPie(p.ID(args["menu"]), "")
+			return nil
+		},
+		Hold: func(in p.Invocation, args p.Args) (p.Release, error) {
+			win.OpenPie(p.ID(args["menu"]), in.Trigger)
+			return nil, nil
+		},
+	})
 	if err != nil {
 		group.Close()
 		return nil, err
@@ -201,7 +205,8 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 	for _, entry := range []m.Entry{
 		{ID: "prg:red", Action: p.Action{Command: "prg:graph.node.set-color", Args: p.Args{"color": "#ff8888"}}, Title: "红色"},
 		{ID: "prg:blue", Action: p.Action{Command: "prg:graph.node.set-color", Args: p.Args{"color": "#8bbcff"}}, Title: "蓝色"},
-		{ID: "prg:recent", Dynamic: "prg:recent"},
+		{ID: "prg:recent", Dynamic: "prg:recent", Title: "最近打开的工程", Icon: "clock"},
+		{ID: "prg:palette", Dynamic: "prg:palette", Title: "更改颜色", Icon: "palette", Layout: "grid", Columns: 6, When: "hasCapability('prg:styleable')"},
 	} {
 		stop, err = menus.Entries.Register("prg", entry.ID, entry)
 		if err != nil {
@@ -222,24 +227,15 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		return nil, err
 	}
 	group.Add(stop)
-	for i, name := range []string{"起点位置", "终点位置", "连线方向"} {
-		id := []p.ID{"prg:menu.source-port", "prg:menu.target-port", "prg:menu.edge-direction"}[i]
-		sub := m.Definition{Surface: m.Popup, Title: name, Icon: "route"}
-		for _, side := range objects.PortOptions {
-			sub.Items = append(sub.Items, objects.PortCommand(i, side.Side))
-		}
-		stop, err = menus.Menus.Register("prg", id, sub)
-		if err != nil {
-			group.Close()
-			return nil, err
-		}
-		group.Add(stop)
-		stop, err = menus.Entries.Register("prg", id, m.Entry{ID: id, Submenu: id, Icon: sub.Icon, Title: name, When: "prg:selection.adjustable-edges > 0"})
-		if err != nil {
-			group.Close()
-			return nil, err
-		}
-		group.Add(stop)
+	stop, err = menus.Providers.Register("prg", "prg:palette", colorPalette)
+	if err != nil {
+		group.Close()
+		return nil, err
+	}
+	group.Add(stop)
+	if err := contextGroups(menus, &group); err != nil {
+		group.Close()
+		return nil, err
 	}
 	var bar []p.ID
 	for _, def := range []struct {
@@ -271,8 +267,12 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		"prg:menu.save":   {Title: "保存方式", Surface: m.Popup, Items: []p.ID{"prg:file.save-as", "prg:file.save-to-location", "prg:file.export", "prg:file.export-remote"}},
 		win.Setup.TabMenu: {Surface: m.Popup, Items: []p.ID{"prg:file.save", "prg:file.save-as", "prg:file.save-to-location", "prg:file.export", "prg:file.export-remote", "prg:workbench.split", "prg:file.close"}},
 		win.Setup.Bar:     {Surface: m.Bar, Items: bar},
-		win.Setup.Popup:   {Surface: m.Popup, Items: []p.ID{"prg:object.create", "prg:workbench.open-content", "prg:graph.node.edit", "prg:workbench.properties", "prg:menu.source-port", "prg:menu.target-port", "prg:graph.toggle-lock", "prg:editor.copy", "prg:editor.paste", "prg:layout.align-bottom", "prg:tree.layout-down", "prg:menu.graph", "prg:editor.delete-selection", "prg:camera.fit-selection"}},
-		win.Setup.Pie:     {Surface: m.Pie, Radius: 146, Items: []p.ID{"prg:object.create", "prg:red", "prg:graph.node.edit", "prg:blue", "prg:layout.align-bottom", "prg:editor.delete-selection", "prg:editor.undo", "prg:camera.fit-selection"}},
+		win.Setup.Popup: {Surface: m.Popup, Items: []p.ID{
+			"prg:menu.clipboard", "prg:palette", "prg:object.create", "prg:workbench.open-content", "prg:graph.node.edit", "prg:workbench.properties",
+			"prg:menu.context-edge-direction", "prg:menu.context-source-port", "prg:menu.context-target-port", "prg:graph.toggle-lock",
+			"prg:layout.align-bottom", "prg:tree.layout-down", "prg:menu.context-graph", "prg:camera.fit-selection",
+		}},
+		win.Setup.Pie: {Surface: m.Pie, Title: "快捷操作", Icon: "circle", Trigger: "q", Radius: 146, Items: []p.ID{"prg:object.create", "prg:red", "prg:graph.node.edit", "prg:blue", "prg:layout.align-bottom", "prg:editor.delete-selection", "prg:editor.undo", "prg:camera.fit-selection"}},
 	} {
 		stop, err = menus.Menus.Register("prg", id, menu)
 		if err != nil {
@@ -285,4 +285,64 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		win.Setup.Toolbar = append(win.Setup.Toolbar, p.Action{Command: id})
 	}
 	return group.Close, nil
+}
+
+func colorPalette(ctx context.Context, _ p.Invocation) ([]m.Entry, error) {
+	colors := []struct{ id, title, hex string }{
+		{"red", "红色", "#f38ba8"}, {"peach", "橙色", "#fab387"}, {"yellow", "黄色", "#f9e2af"},
+		{"green", "绿色", "#a6e3a1"}, {"teal", "青色", "#94e2d5"}, {"sky", "天蓝色", "#89dceb"},
+		{"blue", "蓝色", "#89b4fa"}, {"lavender", "淡紫色", "#b4befe"}, {"mauve", "紫色", "#cba6f7"},
+		{"pink", "粉色", "#f5c2e7"}, {"gray", "灰色", "#9399b2"}, {"clear", "清除颜色", ""},
+	}
+	list := make([]m.Entry, 0, len(colors))
+	for _, color := range colors {
+		icon := "circle"
+		if color.hex == "" {
+			icon = "reset"
+		}
+		list = append(list, m.Entry{ID: p.ID("prg:palette." + color.id), Title: color.title, Icon: icon, Swatch: color.hex, Action: p.Action{Command: "prg:graph.node.set-color", Args: p.Args{"color": color.hex}}})
+	}
+	return list, ctx.Err()
+}
+
+func contextGroups(c *m.Catalog, group *p.Group) error {
+	register := func(surface m.Surface, entry m.Entry, items []p.ID) error {
+		entry.Submenu = entry.ID
+		stop, err := c.Menus.Register("prg", entry.ID, m.Definition{Surface: surface, Title: entry.Title, Icon: entry.Icon, Items: items, Nested: true})
+		if err != nil {
+			return err
+		}
+		group.Add(stop)
+		stop, err = c.Entries.Register("prg", entry.ID, entry)
+		if err != nil {
+			return err
+		}
+		group.Add(stop)
+		return nil
+	}
+	// Each menu owns its children. A reorder in the context menu must not
+	// move the corresponding item in the application menu bar.
+	for i, label := range []string{"起点位置", "终点位置", "连线方向"} {
+		name := []string{"source-port", "target-port", "edge-direction"}[i]
+		var items []p.ID
+		for _, side := range objects.PortOptions {
+			items = append(items, objects.PortCommand(i, side.Side))
+		}
+		for _, surface := range []m.Surface{m.Bar, m.Popup} {
+			prefix := "prg:menu."
+			if surface == m.Popup {
+				prefix += "context-"
+			}
+			entry := m.Entry{ID: p.ID(prefix + name), Icon: "route", Title: label, When: "prg:selection.adjustable-edges > 0"}
+			if err := register(surface, entry, items); err != nil {
+				return err
+			}
+		}
+	}
+	if err := register(m.Popup, m.Entry{ID: "prg:menu.clipboard", Title: "剪贴板与历史", Icon: "copy", Layout: "row"},
+		[]p.ID{"prg:editor.copy", "prg:editor.paste", "prg:editor.delete-selection", "prg:editor.undo", "prg:editor.redo"}); err != nil {
+		return err
+	}
+	return register(m.Popup, m.Entry{ID: "prg:menu.context-graph", Title: "图形", Icon: "layers"},
+		[]p.ID{"prg:workbench.create", "prg:relation.create", "prg:text.toggle-width", "prg:graph.edge.reverse", "prg:section.group", "prg:section.ungroup", "prg:section.collapse"})
 }

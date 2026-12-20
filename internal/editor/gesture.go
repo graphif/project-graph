@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"time"
 
@@ -69,6 +70,13 @@ func (v *View) Resolve(name string) (Binding, bool) {
 	}
 	for _, b := range v.Rules {
 		if b.Gesture == name {
+			if b.Base != "" {
+				base, ok := v.Catalog.Gestures.Get(b.Base)
+				if !ok {
+					continue
+				}
+				b.When = base.When
+			}
 			b.Priority += 10000
 			consider(b)
 		}
@@ -115,7 +123,7 @@ func (v *View) PressModified(ctx context.Context, at Point, button, clicks int, 
 	if v.Editing != "" {
 		return nil
 	}
-	pan := button == 2 || v.Keys.Down("space")
+	pan := button == 2 || !v.Behavior.NoSpacePan && v.Keys.Down("space")
 	if button == 0 && !pan && v.Tool != "" {
 		tool, ok := v.Catalog.Tools.Get(v.Tool)
 		if !ok {
@@ -283,6 +291,9 @@ func (v *View) Move(at Point) {
 		return
 	}
 	gest.Dragging = true
+	if gest.Button == 1 && gest.Hit == "" && v.Behavior.DisableCut {
+		gest.Pan = true
+	}
 	if gest.DragTool != "" {
 		tool, ok := v.Catalog.Tools.Get(gest.DragTool)
 		if !ok || v.ReadOnly || v.toolVersion != v.Catalog.Tools.Version() {
@@ -308,6 +319,11 @@ func (v *View) Move(at Point) {
 	}
 	if v.Scene.Preview == nil {
 		v.Scene.Preview = map[string]Rect{}
+	}
+	if snap := float64(v.Behavior.SnapSpacing); snap > 0 && !gest.Resize {
+		r := gest.Original[gest.Hit]
+		delta.X = math.Round((r[0]+delta.X)/snap)*snap - r[0]
+		delta.Y = math.Round((r[1]+delta.Y)/snap)*snap - r[1]
 	}
 	for id, r := range gest.Original {
 		if gest.Resize {
@@ -464,12 +480,19 @@ func (v *View) Release(ctx context.Context, at Point) (bool, error) {
 	}
 	if gest.Hit == "" {
 		area := g.Between(gest.World, v.Camera.World(at))
+		contain := v.Behavior.ContainRight
+		if at.X < gest.Start.X {
+			contain = !v.Behavior.IntersectLeft
+		}
 		var ids []string
 		if gest.Extend {
 			ids = gest.Selection
 		}
 		for _, edge := range []bool{false, true} {
 			for _, e := range v.Scene.Query(edge, area, nil) {
+				if contain && (!area.Contains(Point{X: e.Bounds[0], Y: e.Bounds[1]}) || !area.Contains(Point{X: e.Bounds[0] + e.Bounds[2], Y: e.Bounds[1] + e.Bounds[3]})) {
+					continue
+				}
 				if edge && (!area.Contains(e.Bounds.Center()) || e.Bounds[2] > area[2] || e.Bounds[3] > area[3]) {
 					continue
 				}

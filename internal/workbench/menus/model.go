@@ -20,19 +20,33 @@ const (
 type Entry struct {
 	ID p.ID `json:"id"`
 	p.Action
-	Title   string `json:"title,omitempty"`
-	Icon    string `json:"icon,omitempty"`
-	When    string `json:"when,omitempty"`
-	Submenu p.ID   `json:"submenu,omitempty"`
-	Dynamic p.ID   `json:"dynamic,omitempty"`
-	Target  string `json:"target,omitempty"`
+	Title      string `json:"title,omitempty"`
+	ShortTitle string `json:"shortTitle,omitempty"`
+	Icon       string `json:"icon,omitempty"`
+	When       string `json:"when,omitempty"`
+	Submenu    p.ID   `json:"submenu,omitempty"`
+	Dynamic    p.ID   `json:"dynamic,omitempty"`
+	Target     string `json:"target,omitempty"`
+	Separator  bool   `json:"separator,omitempty"`
+	Layout     string `json:"layout,omitempty"`
+	Columns    int    `json:"columns,omitempty"`
+	Swatch     string `json:"swatch,omitempty"`
+	Hidden     bool   `json:"hidden,omitempty"`
+	Ref        p.ID   `json:"ref,omitempty"`
 }
 type Definition struct {
-	Surface Surface `json:"surface"`
-	Title   string  `json:"title"`
-	Icon    string  `json:"icon"`
-	Items   []p.ID  `json:"items"`
-	Radius  float64 `json:"radius,omitempty"`
+	Surface          Surface `json:"surface"`
+	Title            string  `json:"title"`
+	Icon             string  `json:"icon"`
+	Items            []p.ID  `json:"items"`
+	Radius           float64 `json:"radius,omitempty"`
+	DeadZone         float64 `json:"deadZone,omitempty"`
+	Angle            float64 `json:"angle,omitempty"`
+	CounterClockwise bool    `json:"counterClockwise,omitempty"`
+	Disabled         bool    `json:"disabled,omitempty"`
+	When             string  `json:"when,omitempty"`
+	Trigger          string  `json:"trigger,omitempty"`
+	Nested           bool    `json:"nested,omitempty"`
 }
 type Provider func(context.Context, p.Invocation) ([]Entry, error)
 type Catalog struct {
@@ -41,12 +55,16 @@ type Catalog struct {
 	Entries   p.Registry[Entry]
 	Menus     p.Registry[Definition]
 	Providers p.Registry[Provider]
+	Target    func(p.Invocation, string) (p.Invocation, bool)
 }
 type Overrides struct {
-	Hidden  map[p.ID]bool          `json:"hidden,omitempty"`
-	Removed map[p.ID]map[p.ID]bool `json:"removed,omitempty"`
-	Items   map[p.ID][]p.ID        `json:"items,omitempty"`
-	Entries map[p.ID]Entry         `json:"entries,omitempty"`
+	Hidden      map[p.ID]bool           `json:"hidden,omitempty"`
+	Removed     map[p.ID]map[p.ID]bool  `json:"removed,omitempty"`
+	Items       map[p.ID][]p.ID         `json:"items,omitempty"`
+	Entries     map[p.ID]Entry          `json:"entries,omitempty"`
+	Local       map[p.ID]map[p.ID]Entry `json:"local,omitempty"`
+	Definitions map[p.ID]Definition     `json:"definitions,omitempty"`
+	Baseline    map[p.ID][]p.ID         `json:"baseline,omitempty"`
 }
 type Item struct {
 	Entry
@@ -62,9 +80,13 @@ func (c *Catalog) resolve(ctx context.Context, id p.ID, in p.Invocation, opts Ov
 	if stack[id] {
 		return nil, fmt.Errorf("子菜单循环 %s", id)
 	}
-	def, ok := c.Menus.Get(id)
-	if !ok {
+	def, ok := c.Definition(id, opts)
+	if !ok || def.Disabled {
 		return nil, nil
+	}
+	visible, err := p.Compile(def.When)
+	if err != nil || !visible.Allows(in.Scope) {
+		return nil, err
 	}
 	stack[id] = true
 	defer delete(stack, id)
@@ -81,7 +103,7 @@ func (c *Catalog) resolve(ctx context.Context, id p.ID, in p.Invocation, opts Ov
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if opts.Hidden[entry.ID] || entry.ID == "" {
+		if entry.Hidden || opts.Hidden[entry.ID] || entry.ID == "" {
 			return nil
 		}
 		cond, err := p.Compile(entry.When)
@@ -93,6 +115,10 @@ func (c *Catalog) resolve(ctx context.Context, id p.ID, in p.Invocation, opts Ov
 		}
 		item := Item{Entry: entry}
 		switch {
+		case entry.Separator:
+			if len(result) == 0 || result[len(result)-1].Separator {
+				return nil
+			}
 		case entry.Dynamic != "":
 			provider, ok := c.Providers.Get(entry.Dynamic)
 			if !ok {
@@ -108,6 +134,7 @@ func (c *Catalog) resolve(ctx context.Context, id p.ID, in p.Invocation, opts Ov
 			if _, ok := c.Providers.Get(entry.Dynamic); !ok {
 				return nil
 			}
+			start := len(result)
 			for _, child := range children {
 				if child.Dynamic != "" {
 					return fmt.Errorf("动态菜单不能递归加载")
@@ -116,7 +143,13 @@ func (c *Catalog) resolve(ctx context.Context, id p.ID, in p.Invocation, opts Ov
 					return err
 				}
 			}
-			return nil
+			if len(result) == start || entry.Layout == "" {
+				return nil
+			}
+			item.Title, item.Icon = c.Label(entry)
+			item.Children = slices.Clone(result[start:])
+			result = result[:start]
+			item.Enabled = true
 		case entry.Submenu != "":
 			children, err := c.resolve(ctx, entry.Submenu, in, opts, stack)
 			if err != nil {
@@ -125,6 +158,7 @@ func (c *Catalog) resolve(ctx context.Context, id p.ID, in p.Invocation, opts Ov
 			if len(children) == 0 {
 				return nil
 			}
+			item.Title, item.Icon = c.Label(entry)
 			item.Children = children
 			item.Enabled = true
 		default:
@@ -138,20 +172,20 @@ func (c *Catalog) resolve(ctx context.Context, id p.ID, in p.Invocation, opts Ov
 			if item.Icon == "" {
 				item.Icon = cmd.Icon
 			}
-			item.Enabled = c.Commands.Available(entry.Action, in)
-			item.Shortcut = in.Keys.Shortcut(c.Commands, in, entry.Action)
-			item.Checked = cmd.Checked != nil && cmd.Checked.Allows(in.Scope)
+			target, valid := c.ForTarget(in, entry.Target)
+			item.Enabled = valid && c.Commands.Available(entry.Action, target)
+			if valid {
+				item.Shortcut = target.Keys.Shortcut(c.Commands, target, entry.Action)
+				item.Checked = cmd.Checked != nil && cmd.Checked.Allows(target.Scope)
+			}
 		}
 		result = append(result, item)
 		return nil
 	}
 	for _, key := range ids {
 		n := len(result)
-		entry, ok := opts.Entries[key]
-		if !ok {
-			entry, _ = c.Entries.Get(key)
-		}
-		if opts.Removed[id][key] {
+		entry, ok := c.Entry(id, key, opts)
+		if !ok || opts.Removed[id][key] {
 			entry = Entry{}
 		}
 		if err := add(entry); err != nil {
@@ -165,32 +199,93 @@ func (c *Catalog) resolve(ctx context.Context, id p.ID, in p.Invocation, opts Ov
 			}
 		}
 	}
+	if len(result) > 0 && result[len(result)-1].Separator {
+		result = result[:len(result)-1]
+	}
 	return result, nil
 }
-func (c *Catalog) Validate(opts Overrides) error {
-	for key, item := range opts.Entries {
-		if key != item.ID || key.Validate() != nil {
-			return fmt.Errorf("入口 ID 无效 %s", key)
+func (c *Catalog) ForTarget(in p.Invocation, target string) (p.Invocation, bool) {
+	if c.Target == nil || target == "" || target == "selection" {
+		return in, true
+	}
+	return c.Target(in, target)
+}
+
+func (c *Catalog) Definition(id p.ID, opts Overrides) (Definition, bool) {
+	base, registered := c.Menus.Get(id)
+	def, custom := opts.Definitions[id]
+	if !custom {
+		return base, registered
+	}
+	if registered {
+		def.Surface, def.Items = base.Surface, base.Items
+	}
+	return def, true
+}
+
+// Entry resolves one occurrence. Editing a registered command in a submenu
+// must not rename every other use of that command.
+func (c *Catalog) Entry(menu, key p.ID, opts Overrides) (Entry, bool) {
+	item, ok := opts.Entries[key]
+	if !ok {
+		item, ok = c.Entries.Get(key)
+	}
+	if !ok {
+		return Entry{}, false
+	}
+	if local, changed := opts.Local[menu][key]; changed {
+		item = local
+	}
+	if item.Ref != "" {
+		shared, exists := opts.Entries[item.Ref]
+		if !exists || shared.Ref != "" {
+			return Entry{}, false
 		}
-		if _, err := p.Compile(item.When); err != nil {
-			return err
+		shared.ID, shared.Ref, shared.Hidden = key, item.Ref, item.Hidden
+		item = shared
+	}
+	return item, ok
+}
+
+func (c *Catalog) Label(item Entry) (string, string) {
+	title, icon := item.Title, item.Icon
+	switch {
+	case item.Separator:
+		return "分隔线", "separator"
+	case item.Dynamic != "":
+		if title == "" {
+			title = string(item.Dynamic)
 		}
-		if cmd, ok := c.Commands.Get(item.Command); ok && cmd.Validate != nil {
-			if err := cmd.Validate(item.Args); err != nil {
-				return err
-			}
+		if icon == "" {
+			icon = "refresh"
+		}
+	case item.Submenu != "":
+		if title == "" {
+			title = "子菜单"
+		}
+		if icon == "" {
+			icon = "folder"
+		}
+	default:
+		cmd, _ := c.Commands.Get(item.Command)
+		if title == "" {
+			title = cmd.Title
+		}
+		if icon == "" {
+			icon = cmd.Icon
+		}
+		if title == "" {
+			title = string(item.Command)
+		}
+		if icon == "" {
+			icon = "commands"
 		}
 	}
-	for _, id := range c.Menus.IDs() {
-		_, err := c.Resolve(context.Background(), id, p.Invocation{Scope: &p.Scope{}}, opts)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+	return title, icon
 }
 
 type Session struct {
+	Layout       Definition
 	Menu         p.ID
 	Surface      Surface
 	Input        p.Invocation
@@ -201,18 +296,45 @@ type Session struct {
 	Closed       bool
 }
 
+func (d Definition) PieRadius() float64 {
+	if d.Radius == 0 {
+		return 146
+	}
+	return max(64, d.Radius)
+}
+
+func (d Definition) origin() float64 { return (d.Angle - 90) * math.Pi / 180 }
+
+func (d Definition) step(count int) float64 {
+	angle := math.Pi * 2 / float64(max(count, 1))
+	if d.CounterClockwise {
+		return -angle
+	}
+	return angle
+}
+
+// SlotOffset is shared by the live pie, its preview and directional hit testing.
+func (d Definition) SlotOffset(i, count int, radius float64) (float32, float32) {
+	angle := d.origin() + float64(i)*d.step(count)
+	return float32(radius * math.Cos(angle)), float32(radius * math.Sin(angle))
+}
+
 func (s *Session) Move(x, y float64) {
 	if s.Closed || len(s.Items) == 0 {
 		return
 	}
 	dx, dy := x-s.X, y-s.Y
-	if math.Hypot(dx, dy) < 24 {
+	deadZone := s.Layout.DeadZone
+	if deadZone == 0 {
+		deadZone = 24
+	}
+	if math.Hypot(dx, dy) < deadZone {
 		s.Active = -1
 		return
 	}
-	step := math.Pi * 2 / float64(len(s.Items))
-	angle := math.Atan2(dy, dx) + math.Pi/2
-	if s.Active >= 0 && math.Abs(math.Remainder(angle-float64(s.Active)*step, 2*math.Pi)) < step*.55 {
+	step := s.Layout.step(len(s.Items))
+	angle := math.Remainder(math.Atan2(dy, dx)-s.Layout.origin(), 2*math.Pi)
+	if s.Active >= 0 && math.Abs(math.Remainder(angle-float64(s.Active)*step, 2*math.Pi)) < math.Abs(step)*.55 {
 		return
 	}
 	s.Active = (int(math.Round(angle/step)) + len(s.Items)) % len(s.Items)
@@ -257,7 +379,8 @@ func (s *Session) Confirm(key string, now p.Invocation, c *Catalog) (Entry, bool
 		return Entry{}, false
 	}
 	item := s.Items[s.Active]
-	if !item.Enabled || !c.Commands.Available(item.Action, now) {
+	target, valid := c.ForTarget(now, item.Target)
+	if !valid || !item.Enabled || !c.Commands.Available(item.Action, target) {
 		return Entry{}, false
 	}
 	cond, err := p.Compile(item.When)

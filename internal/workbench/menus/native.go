@@ -2,8 +2,9 @@ package menus
 
 import (
 	"fmt"
-	"math"
+	"maps"
 	"runtime"
+	"slices"
 	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
@@ -13,11 +14,91 @@ import (
 )
 
 var icons = map[string]func() *ui.SVG{
-	"server": lucide.Server, "back": lucide.ChevronLeft, "next": lucide.ChevronRight, "refresh": lucide.RefreshCw, "folder": lucide.Folder,
-	"cut":  lucide.Scissors,
-	"play": lucide.Play, "pause": lucide.Pause,
-	"lock": lucide.Lock,
-	"plus": lucide.Plus, "pencil": lucide.Pencil, "align": lucide.AlignEndHorizontal, "undo": lucide.Undo2, "redo": lucide.Redo2, "save": lucide.Save, "save-as": lucide.SaveAll, "open": lucide.FolderOpen, "file": lucide.File, "search": lucide.Search, "pen": lucide.PenTool, "select": lucide.MousePointer2, "link": lucide.Link, "trash": lucide.Trash2, "settings": lucide.Settings, "palette": lucide.Palette, "keyboard": lucide.Keyboard, "fit": lucide.Maximize, "split": lucide.Columns2, "close": lucide.X, "window": lucide.AppWindow, "layers": lucide.Layers, "tree": lucide.Network, "grid": lucide.Grid2x2, "check": lucide.Check, "up": lucide.ArrowUp, "down": lucide.ArrowDown, "route": lucide.Route, "group": lucide.Group, "center": lucide.Focus, "width": lucide.MoveHorizontal, "reverse": lucide.ArrowLeftRight, "commands": lucide.Command, "menu": lucide.Menu, "extension": lucide.Puzzle, "copy": lucide.Copy, "paste": lucide.Clipboard, "clock": lucide.Clock, "image": lucide.Image, "text": lucide.Type, "info": lucide.Info,
+	"add-file":   lucide.FilePlus,
+	"align":      lucide.AlignEndHorizontal,
+	"back":       lucide.ChevronLeft,
+	"center":     lucide.Focus,
+	"check":      lucide.Check,
+	"child":      lucide.FolderPlus,
+	"circle":     lucide.CircleDot,
+	"clock":      lucide.Clock,
+	"close":      lucide.X,
+	"commands":   lucide.Command,
+	"copy":       lucide.Copy,
+	"cut":        lucide.Scissors,
+	"down":       lucide.ArrowDown,
+	"drag":       lucide.GripVertical,
+	"edit":       lucide.SquarePen,
+	"effect":     lucide.Sparkles,
+	"export":     lucide.Download,
+	"extension":  lucide.Puzzle,
+	"file":       lucide.File,
+	"filter":     lucide.ListFilter,
+	"fit":        lucide.Maximize,
+	"folder":     lucide.Folder,
+	"gauge":      lucide.Gauge,
+	"grid":       lucide.Grid2x2,
+	"group":      lucide.Group,
+	"hash":       lucide.Hash,
+	"hidden":     lucide.EyeOff,
+	"image":      lucide.Image,
+	"import":     lucide.Import,
+	"info":       lucide.Info,
+	"keyboard":   lucide.Keyboard,
+	"layers":     lucide.Layers,
+	"line":       lucide.MoveRight,
+	"link":       lucide.Link,
+	"lock":       lucide.Lock,
+	"menu":       lucide.Menu,
+	"mouse":      lucide.MousePointerClick,
+	"next":       lucide.ChevronRight,
+	"open":       lucide.FolderOpen,
+	"palette":    lucide.Palette,
+	"parent":     lucide.CornerLeftUp,
+	"paste":      lucide.Clipboard,
+	"pause":      lucide.Pause,
+	"pen":        lucide.PenTool,
+	"pencil":     lucide.Pencil,
+	"play":       lucide.Play,
+	"plus":       lucide.Plus,
+	"redo":       lucide.Redo2,
+	"refresh":    lucide.RefreshCw,
+	"reset":      lucide.RotateCcw,
+	"reverse":    lucide.ArrowLeftRight,
+	"rotate":     lucide.RotateCw,
+	"route":      lucide.Route,
+	"ruler":      lucide.Ruler,
+	"save":       lucide.Save,
+	"save-as":    lucide.SaveAll,
+	"search":     lucide.Search,
+	"select":     lucide.MousePointer2,
+	"separator":  lucide.Minus,
+	"server":     lucide.Server,
+	"settings":   lucide.Settings,
+	"settings-2": lucide.SlidersHorizontal,
+	"split":      lucide.Columns2,
+	"target":     lucide.Target,
+	"text":       lucide.Type,
+	"trash":      lucide.Trash2,
+	"tree":       lucide.Network,
+	"type":       lucide.Type,
+	"undo":       lucide.Undo2,
+	"up":         lucide.ArrowUp,
+	"visible":    lucide.Eye,
+	"warning":    lucide.TriangleAlert,
+	"width":      lucide.MoveHorizontal,
+	"window":     lucide.AppWindow,
+	"zoom":       lucide.ZoomIn,
+}
+
+func IconNames() []string { return slices.Sorted(maps.Keys(icons)) }
+
+func MenuAction(menu *ui.Menu, title, icon string, run func()) *ui.MenuItem {
+	item := menu.Item(title).OnClick(run)
+	if glyph, err := mygo.NewMenuIconSVG(Icon(icon), true); err == nil {
+		item.Icon(glyph)
+	}
+	return item
 }
 
 func Icon(name string) *ui.SVG {
@@ -45,6 +126,10 @@ func Button(title, icon string, compact bool, run func()) ui.Element {
 func FillMenu(menu *ui.Menu, items []Item, execute func(Entry)) error {
 	menu.Style(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut}}), s.Enter(s.Opacity(0), s.Scale(.97)), s.Exit(s.Opacity(0)))
 	for _, item := range items {
+		if item.Separator {
+			menu.Separator()
+			continue
+		}
 		if item.ID == "" {
 			continue
 		}
@@ -60,6 +145,9 @@ func FillMenu(menu *ui.Menu, items []Item, execute func(Entry)) error {
 			continue
 		}
 		entry := menu.Item(item.Title).ID(string(item.ID)).Icon(icon).Disabled(!item.Enabled)
+		if color, err := s.ParseHex(item.Swatch); err == nil {
+			entry.IconColor(color)
+		}
 		if item.Shortcut != "" {
 			entry.Trailing(item.Shortcut)
 		}
@@ -76,6 +164,10 @@ func BarMenu(window *mygo.Window, items []Item, execute func(Entry)) error {
 	convert = func(items []Item) ([]*mygo.MenuItem, error) {
 		var list []*mygo.MenuItem
 		for _, it := range items {
+			if it.Separator {
+				list = append(list, mygo.Separator())
+				continue
+			}
 			icon, err := mygo.NewMenuIconSVG(Icon(it.Icon), true)
 			if err != nil {
 				return nil, err
@@ -153,15 +245,18 @@ func (o *Overlay) Show() {
 					if it.ID == "" {
 						continue
 					}
-					angle := 2*math.Pi*float64(i)/float64(len(session.Items)) - math.Pi/2
-					dx, dy := float32(radius*math.Cos(angle)), float32(radius*math.Sin(angle))
-					b := ui.Box().Role(ui.RoleMenuItem).Label(it.Title).Disabled(!it.Enabled).OnClick(func() { o.Confirm(i) }).Style(s.Position(s.Absolute), s.Left(float32(x)-54+dx), s.Top(float32(y)-20+dy), s.Width(108), s.Height(40), s.Radius(18), s.Direction(s.Horizontal), s.Justify(s.Center), s.Align(s.Center), s.Gap(6), s.BorderColor(s.Palette.Border), s.BorderWidth(1), s.Disabled(s.Opacity(.5)), ui.Animate(&ui.Transition{Animation: ui.Snappy}), s.Enter(s.Opacity(0), s.X(-dx*.35), s.Y(-dy*.35), s.Scale(.8)), s.Exit(s.Opacity(0), s.Scale(.88)), s.Dynamic(func() s.Attr {
+					dx, dy := session.Layout.SlotOffset(i, len(session.Items), radius)
+					b := ui.Button("").Tooltip(it.Title).Role(ui.RoleMenuItem).Label(it.Title).Disabled(!it.Enabled).OnClick(func() { o.Confirm(i) }).Style(s.Position(s.Absolute), s.Left(float32(x)-54+dx), s.Top(float32(y)-20+dy), s.Width(108), s.Height(40), s.Radius(18), s.Direction(s.Horizontal), s.Justify(s.Center), s.Align(s.Center), s.Gap(6), s.BorderColor(s.Palette.Border), s.BorderWidth(1), s.Disabled(s.Opacity(.5)), ui.Animate(&ui.Transition{Animation: ui.Snappy}), s.Enter(s.Opacity(0), s.X(-dx*.35), s.Y(-dy*.35), s.Scale(.8)), s.Exit(s.Opacity(0), s.Scale(.88)), s.Dynamic(func() s.Attr {
 						if o.Hover.Get() == i {
 							return s.Of(s.Background(s.Palette.Selection), s.Scale(1.08), s.BorderColor(s.Palette.Accent))
 						}
 						return s.Background(s.Palette.Surface)
 					}))
-					b.Children(func() { ui.Icon(Icon(it.Icon)); ui.Text(it.Title).Style(s.NoWrap(true), s.FontSize(12)) })
+					title := it.ShortTitle
+					if title == "" {
+						title = it.Title
+					}
+					b.Children(func() { ui.Icon(Icon(it.Icon)); ui.Text(title).Style(s.NoWrap(true), s.FontSize(12), s.MinWidth(0)) })
 				}
 			})
 		})

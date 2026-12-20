@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"runtime"
+
 	"slices"
 	"strings"
 	"time"
@@ -11,11 +12,13 @@ import (
 
 type Binding struct {
 	Action
+	Replaces   ID     `json:"replaces,omitempty"`
 	Key        string `json:"key"`
 	Condition  string `json:"when,omitempty"`
 	Group      string `json:"group,omitempty"`
 	Priority   int    `json:"priority,omitempty"`
 	Continuous bool   `json:"continuous,omitempty"`
+	Exclusive  bool   `json:"-"`
 	Disabled   bool   `json:"disabled,omitempty"`
 	enabled    When
 }
@@ -83,14 +86,27 @@ func NormalizeKey(key string) string {
 	return ""
 }
 
+func validKey(name string) bool {
+	if len(name) == 1 {
+		return strings.Contains("abcdefghijklmnopqrstuvwxyz0123456789-=,./;'[]\\", name)
+	}
+	switch name {
+	case "enter", "backspace", "tab", "space", "delete", "insert", "home", "end", "pageup", "pagedown", "left", "right", "up", "down", "backquote", "back", "forward":
+		return true
+	case "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12":
+		return true
+	}
+	return false
+}
+
 func NewKeys(bindings []Binding, timeout time.Duration) (*Keys, error) {
 	k := &Keys{Timeout: timeout, held: map[string]Group{}, pressed: map[string]bool{}}
 	for _, b := range bindings {
 		steps := strings.Fields(strings.ToLower(b.Key))
 		for i, step := range steps {
 			steps[i] = NormalizeKey(step)
-			if steps[i] == "" {
-				return nil, fmt.Errorf("无效组合 %s", step)
+			if !validKey(physical(steps[i])) {
+				return nil, fmt.Errorf("无法识别按键「%s」，连续按键请用空格分隔", step)
 			}
 		}
 		b.Key = strings.Join(steps, " ")
@@ -256,6 +272,10 @@ func (k *Keys) Press(key string, now time.Time, c *Commands, in Invocation) ([]A
 			}
 			if release != nil {
 				k.held[button] = append(k.held[button], release)
+			}
+			if b.Exclusive {
+				k.Clear()
+				return nil, nil
 			}
 		}
 	}

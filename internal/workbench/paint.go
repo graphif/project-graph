@@ -18,14 +18,26 @@ type textKey struct {
 }
 
 type CanvasStyle struct {
-	Horizontal      bool `json:"horizontalLines,omitempty"`
-	Vertical        bool `json:"verticalLines,omitempty"`
-	Cartesian       bool `json:"cartesian,omitempty"`
-	Spacing         int  `json:"gridSpacing,omitempty"`
-	FillGroups      bool `json:"fillGroups,omitempty"`
-	HideTextBorder  bool `json:"hideTextBorder,omitempty"`
-	FixedGroupEdges bool `json:"fixedGroupEdges,omitempty"`
-	PointArrows     bool `json:"pointArrows,omitempty"`
+	Wheels          [4]WheelRule `json:"wheels,omitempty"`
+	CenterZoom      bool         `json:"centerZoom,omitempty"`
+	Snap            bool         `json:"snap,omitempty"`
+	ZoomPercent     int          `json:"zoomPercent,omitempty"`
+	ZoomResponse    int          `json:"zoomResponseMs,omitempty"`
+	Horizontal      bool         `json:"horizontalLines,omitempty"`
+	Vertical        bool         `json:"verticalLines,omitempty"`
+	Cartesian       bool         `json:"cartesian,omitempty"`
+	Spacing         int          `json:"gridSpacing,omitempty"`
+	FillGroups      bool         `json:"fillGroups,omitempty"`
+	HideTextBorder  bool         `json:"hideTextBorder,omitempty"`
+	FixedGroupEdges bool         `json:"fixedGroupEdges,omitempty"`
+	PointArrows     bool         `json:"pointArrows,omitempty"`
+}
+
+func (style CanvasStyle) spacing() int {
+	if style.Spacing <= 0 {
+		return 50
+	}
+	return max(10, style.Spacing)
 }
 
 func textStyle(font string, weight int, size, lineHeight float32) s.Attr {
@@ -114,11 +126,7 @@ func (d *painter) grid(box ui.Rect) {
 		grid = ink.Alpha(.25)
 		axis = ink.Alpha(.45)
 	}
-	spacing := style.Spacing
-	if spacing <= 0 {
-		spacing = 50
-	}
-	spacing = max(10, spacing)
+	spacing := style.spacing()
 	step := float64(spacing) * float64(d.zoom)
 	for step < float64(spacing)-1 {
 		step *= 2

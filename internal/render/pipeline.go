@@ -121,11 +121,13 @@ func (r *Registry) RegisterPass(owner string, id ID, pass Pass) (p.Release, erro
 }
 
 type Config struct {
-	Policy, Router, Renderer ID
-	Overrides                map[ID]ID
-	Rules                    []Rule
-	Hysteresis               float64
-	PreserveSelection        bool
+	Disabled                    bool
+	MinText, MinLabel, MinImage float64
+	Policy, Router, Renderer    ID
+	Overrides                   map[ID]ID
+	Rules                       []Rule
+	Hysteresis                  float64
+	PreserveSelection           bool
 }
 type Stats struct {
 	Nodes, Edges, Clusters int
@@ -238,7 +240,7 @@ func (r *Pipeline) resolve(s *Scene, kind ID) resolvedType {
 	return info
 }
 func (r *Pipeline) detail(info resolvedType, o Object, m Metrics) Detail {
-	if r.policy.Evaluate == nil {
+	if r.Config.Disabled || r.policy.Evaluate == nil {
 		return Full
 	}
 	for _, rule := range info.rules {
@@ -290,7 +292,8 @@ func (f *Frame) objects(edges bool, filter func(Object) bool, renderer ID, style
 			}
 		}
 		level := r.detail(info, o, m)
-		if f.Editing == o.ID || selected && r.Config.PreserveSelection {
+		preserved := f.Editing == o.ID || selected && r.Config.PreserveSelection
+		if preserved {
 			level = Full
 		}
 		f.Stats.Levels[level]++
@@ -331,6 +334,18 @@ func (f *Frame) objects(edges bool, filter func(Object) bool, renderer ID, style
 			}
 		}
 		item := Item{Object: o, Level: level, Shape: old.shape, Selected: selected}
+		if !preserved && !r.Config.Disabled && r.policy.Evaluate != nil {
+			threshold := r.Config.MinText
+			if edges {
+				threshold = r.Config.MinLabel
+			}
+			if item.Shape.FontSize*f.Scale < threshold {
+				item.Shape.Text = ""
+			}
+			if m.Height < r.Config.MinImage {
+				item.Shape.Image = ""
+			}
+		}
 		if edges {
 			for i := 1; i < len(o.Ends); i++ {
 				if len(f.Scene.Preview) == 0 && len(old.paths) > 0 {

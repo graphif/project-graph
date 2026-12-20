@@ -33,7 +33,10 @@ func commands(c *e.Catalog, group *p.Group) error {
 		}
 		cmd := p.Command{Title: title, Icon: icon, Enabled: enabled, Transactional: write, Run: run}
 		switch id {
+		case "prg:object.create":
+			cmd.Arguments = []p.Argument{{Key: "text", Label: "初始文字"}}
 		case "prg:graph.node.set-color":
+			cmd.Arguments = []p.Argument{{Key: "color", Label: "填充颜色", Color: true, Default: "#89b4fa"}}
 			cmd.Validate = func(args p.Args) error {
 				val, ok := args["color"]
 				if !ok {
@@ -42,6 +45,7 @@ func commands(c *e.Catalog, group *p.Group) error {
 				return validateColor(val)
 			}
 		case "prg:graph.edge.set-route":
+			cmd.Arguments = []p.Argument{{Key: "route", Label: "路径样式", Options: []string{"line", "curve", "orthogonal", "arc", "spline"}, Default: "curve"}}
 			cmd.Validate = func(args p.Args) error {
 				if !slices.Contains([]string{"line", "curve", "orthogonal", "arc", "spline"}, args["route"]) {
 					return fmt.Errorf("无效路径")
@@ -49,6 +53,7 @@ func commands(c *e.Catalog, group *p.Group) error {
 				return nil
 			}
 		case "prg:graph.property":
+			cmd.Arguments = []p.Argument{{Key: "key", Label: "属性名", Default: "text"}, {Key: "value", Label: "属性值"}}
 			cmd.Validate = func(args p.Args) error {
 				if args["key"] == "" {
 					return fmt.Errorf("缺少属性名")

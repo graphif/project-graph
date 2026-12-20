@@ -32,6 +32,12 @@ func gestureTitle(b e.Binding) string {
 		title = "右拖到空白"
 	case "secondary.click.target":
 		title = "右键单击连接"
+	case "text.tab":
+		title = "编辑文字时按 Tab"
+	case "primary.double.object":
+		title = "双击可打开的对象"
+	case "primary.double.modified":
+		title = "Ctrl + 双击对象"
 	}
 	if len(b.Held) > 0 {
 		keys := slices.Clone(b.Held)

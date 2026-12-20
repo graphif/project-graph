@@ -78,60 +78,104 @@ func (w *Window) documentTabs() {
 	})
 }
 
-func (w *Window) fillPopup(menu *ui.Menu, id p.ID, in p.Invocation) {
+type popupModel struct {
+	items []m.Item
+	run   func(m.Entry)
+}
+
+func (w *Window) resolvePopup(id p.ID, in p.Invocation) *popupModel {
 	w.list.Get()
 	tab := w.current.Get()
 	if tab == nil || tab.Stage().View.ID != in.Editor {
-		return
+		return nil
 	}
 	stage := tab.Stage()
 	now := stage.View.Invocation(in.Source)
 	if !slices.Equal(now.Selection, in.Selection) {
-		return
+		return nil
 	}
 	in.Scope = now.Scope
 	items, err := w.Menus.Resolve(w.lifetime, id, in, w.Options.Menus)
-	if err != nil {
+	if err != nil || len(items) == 0 {
 		w.report(err)
-		return
+		return nil
 	}
-	w.report(m.FillMenu(menu, items, func(entry m.Entry) {
+	return &popupModel{items: items, run: func(entry m.Entry) {
 		if w.Current == tab && tab.Stage() == stage {
-			w.dispatch(stage, in, entry.Action)
+			w.runMenu(stage, in, entry)
 		}
-	}))
+	}}
+}
+
+func (w *Window) fillPopup(menu *ui.Menu, id p.ID, in p.Invocation) {
+	if model := w.resolvePopup(id, in); model != nil {
+		w.report(m.FillMenu(menu, model.items, model.run))
+	}
 }
 
 func (w *Window) canvasMenu() {
+	// Resolve once per context change, including dynamic providers. Both native
+	// views take their actions from the same invocation captured on release.
+	model := ui.NewMemo(func() *popupModel {
+		if in := w.popup.Get(); in != nil {
+			return w.resolvePopup(w.Setup.Popup, *in)
+		}
+		return nil
+	})
+	plain, grouped := ui.NewSignal(false), ui.NewSignal(false)
 	shield := ui.NewSignal(false)
 	ui.Show(shield, func() {
 		ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(s.Fill), s.Height(s.Fill)).OnPointer(func(ev ui.PointerEvent) {
 			if ev.Kind == ui.PointerPress {
-				w.popup.Set(false)
+				w.popup.Set(nil)
 			}
 		})
 	})
-	ui.Watch(w.popup.Get, func(open, _ bool) {
-		if open {
+	ui.Watch(model.Get, func(next, _ *popupModel) {
+		groups := next != nil && m.HasGroups(next.items)
+		plain.Set(next != nil && !groups)
+		grouped.Set(groups)
+		if next != nil {
 			shield.Set(true)
-		} else {
-			w.Context.Post(func() {
-				if !w.popup.Peek() {
-					shield.Set(false)
-				}
-			})
 		}
-		if !open && w.Current != nil && w.Current.Stage().View.ID == w.popupInput.Editor && w.Current.Stage().Editing.Peek() == "" {
+	})
+	ui.Watch(func() bool { return plain.Get() || grouped.Get() }, func(open, _ bool) {
+		if !open {
+			w.popup.Set(nil)
+		}
+	})
+	ui.Watch(w.popup.Get, func(in, last *p.Invocation) {
+		if in != nil {
+			return
+		}
+		w.Context.Post(func() {
+			if w.popup.Peek() == nil {
+				shield.Set(false)
+			}
+		})
+		if last != nil && w.Current != nil && w.Current.Stage().View.ID == last.Editor && w.Current.Stage().Editing.Peek() == "" {
 			w.Current.Stage().Canvas.Focus()
 		}
 	})
-	// Wait for release so a secondary drag can connect or cut before a menu takes focus.
-	ui.Box().Style(s.Position(s.Absolute), s.Width(0), s.Height(0), s.Dynamic(func() s.Attr {
-		at := w.popupAt.Get()
-		return s.Of(s.Left(at.X), s.Top(at.Y))
-	})).PopoverMenuButton(func(menu *ui.Menu) {
-		w.fillPopup(menu, w.Setup.Popup, w.popupInput)
-	}, ui.PopoverMenuButtonOptions{Open: w.popup}).TabStop(false)
+	anchor := func() ui.Element {
+		return ui.Box().Style(s.Position(s.Absolute), s.Width(0), s.Height(0), s.Dynamic(func() s.Attr {
+			at := w.popupAt.Get()
+			return s.Of(s.Left(at.X), s.Top(at.Y))
+		}))
+	}
+	anchor().PopoverMenuButton(func(menu *ui.Menu) {
+		if current := model.Get(); current != nil {
+			w.report(m.FillMenu(menu, current.items, current.run))
+		}
+	}, ui.PopoverMenuButtonOptions{Open: plain, Placement: ui.Placement{Side: ui.SideRight, Offset: 2}}).TabStop(false)
+	menu := anchor().MenuBase(grouped)
+	menu.Trigger.TabStop(false)
+	m.GroupMenu(menu, func() ([]m.Item, func(m.Entry)) {
+		if current := model.Get(); current != nil {
+			return current.items, current.run
+		}
+		return nil, nil
+	})
 }
 
 func (w *Window) tools() {
@@ -151,9 +195,13 @@ func (w *Window) tools() {
 						return
 					}
 					for _, it := range items {
+						if it.Separator {
+							ui.Divider()
+							continue
+						}
 						run := func(entry m.Entry) {
 							if w.Current != nil && w.Current.Stage() == st {
-								w.dispatch(st, in, entry.Action)
+								w.runMenu(st, in, entry)
 							}
 						}
 						if len(it.Children) == 0 {

@@ -67,7 +67,7 @@ func colorField(label string, value *ui.Signal[string]) {
 	tint := ui.NewSignal(color(value.Peek(), s.Transparent))
 	ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 		ui.ColorWell(tint).Label(label)
-		ui.TextInput(value).Label(label + "色值").Placeholder("跟随主题").Style(s.Width(140))
+		ui.TextInput(value).Label(label+"色值").Placeholder("跟随主题").Style(s.Width(140), s.MinWidth(0))
 	})
 	ui.Watch(value.Get, func(raw, _ string) {
 		if raw == "" {
@@ -163,7 +163,7 @@ func (w *Window) propertyDialog(q *inspection, panel ui.Element) {
 					case spec.Number != nil:
 						numberField(spec.Label, value, *spec.Number)
 					case len(spec.Options) > 0:
-						ui.Select(value, spec.Options).Label(spec.Label)
+						ui.SelectNamed(value, spec.Options, optionTitle).Label(spec.Label)
 					case spec.Multiline:
 						ui.TextArea(value).Lines(2, 5).Label(spec.Label).Style(s.Width(282), s.MinHeight(62))
 					default:

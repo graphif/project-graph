@@ -16,7 +16,7 @@ type Mount struct {
 
 // Order merges new contributions into an existing layout using stable entry IDs.
 func (c *Catalog) Order(id p.ID, opts Overrides) ([]p.ID, error) {
-	def, found := c.Menus.Get(id)
+	def, found := c.Definition(id, opts)
 	if !found {
 		return nil, nil
 	}
@@ -25,6 +25,22 @@ func (c *Catalog) Order(id p.ID, opts Overrides) ([]p.ID, error) {
 		base = def.Items
 	}
 	ids := slices.Clone(base)
+	if baseline, ok := opts.Baseline[id]; custom && ok && def.Surface != Pie {
+		// Only newly contributed defaults join an existing user order.
+		for i, key := range def.Items {
+			if slices.Contains(baseline, key) || slices.Contains(ids, key) || opts.Removed[id][key] {
+				continue
+			}
+			pos := len(ids)
+			for _, following := range def.Items[i+1:] {
+				if at := slices.Index(ids, following); at >= 0 {
+					pos = at
+					break
+				}
+			}
+			ids = slices.Insert(ids, pos, key)
+		}
+	}
 	var pending []Mount
 	seen := map[p.ID]bool{}
 	for _, key := range c.Mounts.IDs() {
@@ -40,6 +56,9 @@ func (c *Catalog) Order(id p.ID, opts Overrides) ([]p.ID, error) {
 			continue
 		}
 		if def.Surface == Pie {
+			if custom && m.Slot != nil && *m.Slot >= len(ids) && *m.Slot < len(def.Items) {
+				continue
+			}
 			if m.Slot == nil || *m.Slot < 0 || *m.Slot >= len(ids) {
 				return nil, fmt.Errorf("槽位越界 %s", key)
 			}

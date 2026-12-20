@@ -52,9 +52,8 @@ type Window struct {
 	remote          *ui.Signal[*remotePicker]
 	draftResults    *ui.Signal[[]Result]
 	overlay         m.Overlay
-	popup           *ui.Signal[bool]
+	popup           *ui.Signal[*p.Invocation]
 	popupAt         *ui.Signal[ui.Point]
-	popupInput      p.Invocation
 	closing         *ui.Signal[*Tab]
 	creating        *ui.Signal[*creation]
 	inspector       *ui.Signal[*inspection]
@@ -78,8 +77,9 @@ func NewWindow(w *Workspace, setup Setup) *Window {
 	win := &Window{Workspace: w, Setup: setup, current: ui.NewSignal[*Tab](nil), list: ui.NewSignal(0), split: ui.NewSignal(false), message: ui.NewSignal(""), status: ui.NewSignal(""), settings: ui.NewSignal(false), remote: ui.NewSignal[*remotePicker](nil), closing: ui.NewSignal[*Tab](nil)}
 	win.overlay = m.Overlay{Session: ui.NewSignal[*m.Session](nil), Hover: ui.NewSignal(-1), Confirm: win.confirm, Cancel: win.cancelMenu}
 	w.Report = win.report
+	w.Menus.Target = menuTarget
 	win.extensions = ui.NewSignal(false)
-	win.popup = ui.NewSignal(false)
+	win.popup = ui.NewSignal[*p.Invocation](nil)
 	win.popupAt = ui.NewSignal(ui.Point{})
 	win.commands = command.NewState()
 	win.commands.Label = "命令面板"
@@ -101,6 +101,7 @@ func NewWindow(w *Workspace, setup Setup) *Window {
 	return win
 }
 func (w *Window) Apply(opt Options) error {
+	w.barState = ""
 	if err := w.Workspace.Apply(opt); err != nil {
 		return err
 	}
@@ -113,16 +114,17 @@ func (w *Window) report(err error) {
 	}
 }
 func (w *Window) attach(stage *Stage) {
-	stage.Context = func(at ui.Point, hit string) {
+	stage.Context = func(at ui.Point, local e.Point, hit string) {
 		if hit != "" && !stage.View.Selection[hit] {
 			stage.View.Select(hit)
 		}
 		w.cancelMenu()
 		stage.View.Keys.Clear()
-		w.popupInput = stage.View.Invocation("menu")
-		e.From(w.popupInput).Plan = &e.Plan{At: stage.View.Camera.World(stage.View.Cursor)}
+		in := stage.View.Invocation("menu")
+		e.From(in).Hit = hit
+		e.From(in).Plan = &e.Plan{At: stage.View.Camera.World(local)}
 		w.popupAt.Set(at)
-		w.popup.Set(true)
+		w.popup.Set(&in)
 	}
 	stage.Intercept = func(k string, down bool) bool {
 		session := w.overlay.Session.Peek()
@@ -199,7 +201,7 @@ func (w *Window) refresh() {
 			if err == nil {
 				err = m.BarMenu(w.Native, items, func(entry m.Entry) {
 					if w.Current == t && t.Stage() == stage {
-						w.dispatch(stage, in, entry.Action)
+						w.runMenu(stage, in, entry)
 					}
 				})
 			}
@@ -207,6 +209,38 @@ func (w *Window) refresh() {
 		}
 	}
 }
+func menuTarget(in p.Invocation, target string) (p.Invocation, bool) {
+	if target == "resource" {
+		return in, in.Document != ""
+	}
+	original, ok := in.Target.(*e.Target)
+	if !ok || original.Hit == "" || original.View.Scene.Get(original.Hit) == nil {
+		return in, false
+	}
+	in.Selection = []string{original.Hit}
+	in.Scope = original.View.InvocationFor(in.Source, in.Selection).Scope
+	return in, true
+}
+
+func (w *Window) runMenu(stage *Stage, in p.Invocation, entry m.Entry) {
+	if w.Current == nil || w.Current.Stage() != stage || stage.View.ID != in.Editor || !slices.Equal(stage.View.Selected(), in.Selection) {
+		return
+	}
+	in.Scope = stage.View.Invocation(in.Source).Scope
+	cond, err := p.Compile(entry.When)
+	if err != nil || !cond.Allows(in.Scope) {
+		return
+	}
+	target, ok := w.Menus.ForTarget(in, entry.Target)
+	if !ok || !w.Editor.Commands.Available(entry.Action, target) {
+		return
+	}
+	if entry.Target == "hit" {
+		stage.View.Select(target.Selection...)
+	}
+	w.dispatch(stage, target, entry.Action)
+}
+
 func (w *Window) dispatch(stage *Stage, in p.Invocation, a p.Action) {
 	if err := stage.Finish(); err != nil {
 		w.report(err)
@@ -229,7 +263,7 @@ func (w *Window) Execute(a p.Action) {
 	}
 }
 func (w *Window) cancelMenu() {
-	w.popup.Set(false)
+	w.popup.Set(nil)
 	if session := w.overlay.Session.Peek(); session != nil {
 		session.Closed = true
 		w.overlay.Session.Set(nil)
@@ -244,7 +278,9 @@ func (w *Window) openMenu(id p.ID, at ui.Point, trigger string) {
 	v.Keys.Clear()
 	in := v.Invocation("menu")
 	e.From(in).Plan = &e.Plan{At: v.Camera.World(v.Cursor)}
-	def, ok := w.Menus.Menus.Get(id)
+	router, _ := v.Catalog.Render.Routers.Get(v.Pipeline.Config.Router)
+	e.From(in).Hit, _ = v.Scene.Hit(e.From(in).Plan.At, 5/v.Camera.Zoom(), router)
+	def, ok := w.Menus.Definition(id, w.Options.Menus)
 	if !ok {
 		return
 	}
@@ -257,16 +293,23 @@ func (w *Window) openMenu(id p.ID, at ui.Point, trigger string) {
 		return
 	}
 	w.overlay.Hover.Set(-1)
-	w.overlay.Session.Set(&m.Session{Menu: id, Surface: def.Surface, Items: items, Input: in, Trigger: trigger, X: float64(at.X), Y: float64(at.Y), Radius: max(100, def.Radius), Active: -1})
+	w.overlay.Session.Set(&m.Session{Menu: id, Layout: def, Surface: def.Surface, Items: items, Input: in, Trigger: trigger, X: float64(at.X), Y: float64(at.Y), Radius: def.PieRadius(), Active: -1})
 }
 func (w *Window) Pie(trigger string) {
+	w.OpenPie(w.Setup.Pie, trigger)
+}
+
+func (w *Window) OpenPie(id p.ID, trigger string) {
 	if w.Current == nil {
 		return
+	}
+	if id == "" {
+		id = w.Setup.Pie
 	}
 	stage := w.Current.Stage()
 	b := stage.Canvas.Bounds()
 	pos := stage.View.Cursor
-	w.openMenu(w.Setup.Pie, ui.Point{X: b.X + float32(pos.X), Y: b.Y + float32(pos.Y)}, trigger)
+	w.openMenu(id, ui.Point{X: b.X + float32(pos.X), Y: b.Y + float32(pos.Y)}, trigger)
 }
 func (w *Window) confirm(i int) {
 	session := w.overlay.Session.Peek()
@@ -278,16 +321,21 @@ func (w *Window) confirm(i int) {
 		next := *session
 		session.Closed = true
 		next.Items = session.Items[i].Children
+		next.Menu = session.Items[i].Submenu
+		next.Layout, _ = w.Menus.Definition(next.Menu, w.Options.Menus)
+		next.Radius = next.Layout.PieRadius()
 		next.Active = -1
 		w.overlay.Hover.Set(-1)
 		w.overlay.Session.Set(&next)
 		return
 	}
 	st := w.Current.Stage()
-	entry, ok := session.Confirm(session.Trigger, st.View.Invocation("menu"), w.Menus)
+	now := st.View.Invocation("menu")
+	now.Target = session.Input.Target
+	entry, ok := session.Confirm(session.Trigger, now, w.Menus)
 	w.cancelMenu()
 	if ok {
-		w.dispatch(st, session.Input, entry.Action)
+		w.runMenu(st, session.Input, entry)
 	}
 }
 func (w *Window) Quick(query string) {

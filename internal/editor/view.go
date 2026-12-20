@@ -29,6 +29,8 @@ const (
 )
 
 type Preset struct {
+	Settings   []string
+	Icon       string
 	Title      string
 	Type       ID
 	Properties g.Props
@@ -41,17 +43,23 @@ type Preset struct {
 }
 
 type Behavior struct {
-	FreeEndpoints     bool `json:"freeEndpoints,omitempty"`
-	FreeNewEndpoints  bool `json:"freeNewEndpoints,omitempty"`
-	DisableCut        bool `json:"disableCut,omitempty"`
-	DisableRotation   bool `json:"disableRotation,omitempty"`
-	ManualCharacters  int  `json:"manualCharacters,omitempty"`
-	MouseEditAtEnd    bool `json:"mouseEditAtEnd,omitempty"`
-	KeyboardSelectAll bool `json:"keyboardSelectAll,omitempty"`
-	TabIndent         bool `json:"tabIndent,omitempty"`
-	EnterNewline      bool `json:"enterNewline,omitempty"`
+	NoSpacePan         bool `json:"noSpacePan,omitempty"`
+	ContainRight       bool `json:"containRight,omitempty"`
+	IntersectLeft      bool `json:"intersectLeft,omitempty"`
+	KeepEditingOnWheel bool `json:"keepEditingOnWheel,omitempty"`
+	SnapSpacing        int  `json:"-"`
+	FreeEndpoints      bool `json:"freeEndpoints,omitempty"`
+	FreeNewEndpoints   bool `json:"freeNewEndpoints,omitempty"`
+	DisableCut         bool `json:"disableCut,omitempty"`
+	DisableRotation    bool `json:"disableRotation,omitempty"`
+	ManualCharacters   int  `json:"manualCharacters,omitempty"`
+	MouseEditAtEnd     bool `json:"mouseEditAtEnd,omitempty"`
+	KeyboardSelectAll  bool `json:"keyboardSelectAll,omitempty"`
+	TabIndent          bool `json:"tabIndent,omitempty"`
+	EnterNewline       bool `json:"enterNewline,omitempty"`
 }
 type Binding struct {
+	Base          ID `json:"base,omitempty"`
 	Gesture       string
 	Held          []string
 	Action        p.Action
@@ -104,6 +112,7 @@ type Catalog struct {
 }
 type Target struct {
 	View  *View
+	Hit   string
 	Tx    *g.Tx
 	Plan  *Plan
 	After []func()
@@ -151,9 +160,22 @@ func New(c *Catalog, doc *g.Document) *View {
 	return v
 }
 func (v *View) Bind(custom []p.Binding, timeout time.Duration) error {
+	return v.ConfigureKeys(custom, nil, timeout)
+}
+func (v *View) ConfigureKeys(custom []p.Binding, disabled map[ID]bool, timeout time.Duration) error {
+	next, err := v.Catalog.Keys(custom, disabled, timeout)
+	if err != nil {
+		return err
+	}
+	v.Keys.Cancel()
+	v.Keys = next
+	return nil
+}
+
+func (c *Catalog) Keys(custom []p.Binding, disabled map[ID]bool, timeout time.Duration) (*p.Keys, error) {
 	var keys []p.Binding
-	for _, id := range v.Catalog.Bindings.IDs() {
-		if k, ok := v.Catalog.Bindings.Get(id); ok {
+	for _, id := range c.Bindings.IDs() {
+		if k, ok := c.Bindings.Get(id); ok && !disabled[id] {
 			keys = append(keys, k)
 		}
 	}
@@ -161,13 +183,7 @@ func (v *View) Bind(custom []p.Binding, timeout time.Duration) error {
 		k.Priority += 10000
 		keys = append(keys, k)
 	}
-	next, err := p.NewKeys(keys, timeout)
-	if err != nil {
-		return err
-	}
-	v.Keys.Cancel()
-	v.Keys = next
-	return nil
+	return p.NewKeys(keys, timeout)
 }
 func (v *View) Update() {
 	v.Scene.Sync()
@@ -196,10 +212,12 @@ func (v *View) Select(ids ...string) {
 }
 func (v *View) Selected() []string { return slices.Sorted(maps.Keys(v.Selection)) }
 func (v *View) Invocation(source string) p.Invocation {
+	return v.InvocationFor(source, v.Selected())
+}
+func (v *View) InvocationFor(source string, ids []string) p.Invocation {
 	var nodes, edges, connect, width, align, adjust int
 	var kind ID
 	caps := map[ID]bool{}
-	ids := v.Selected()
 	for i, id := range ids {
 		e := v.Scene.Get(id)
 		if e == nil {
