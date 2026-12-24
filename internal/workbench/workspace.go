@@ -33,6 +33,25 @@ type Options struct {
 	PresetDefaults  map[p.ID]g.Props `json:"presetDefaults,omitempty"`
 	Menus           m.Overrides      `json:"menus"`
 }
+
+// Rename both ends of a saved shortcut override together.
+func (opt *Options) RenameBinding(oldID, newID p.ID) {
+	if oldID == newID {
+		return
+	}
+	if disabled, ok := opt.DisabledKeys[oldID]; ok {
+		if _, exists := opt.DisabledKeys[newID]; !exists {
+			opt.DisabledKeys[newID] = disabled
+		}
+		delete(opt.DisabledKeys, oldID)
+	}
+	for i := range opt.Keys {
+		if opt.Keys[i].Replaces == oldID {
+			opt.Keys[i].Replaces = newID
+		}
+	}
+}
+
 type Tab struct {
 	Handle  *d.Handle
 	Stages  []*Stage

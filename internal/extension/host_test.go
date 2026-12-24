@@ -16,8 +16,25 @@ import (
 	"github.com/graphif/project-graph/internal/extension"
 	g "github.com/graphif/project-graph/internal/graph"
 	p "github.com/graphif/project-graph/internal/platform"
+	"github.com/graphif/project-graph/sdk"
 	"github.com/graphif/project-graph/sdk/mindmap"
 )
+
+func TestManifestBindingIDs(t *testing.T) {
+	b := sdk.Binding{Command: "sample:tool.move", Key: "mod+, ."}
+	id := extension.BindingID(b)
+	if id != "sample:key.tool.move.key-mod-comma.key-period" || id.Validate() != nil {
+		t.Fatal(id)
+	}
+	b.When = "prg:editor.focus"
+	if other := extension.BindingID(b); other == id || other.Validate() != nil {
+		t.Fatal(other)
+	}
+	b.ID = "sample:key.move-canvas"
+	if extension.BindingID(b) != p.ID(b.ID) {
+		t.Fatal("explicit ID ignored")
+	}
+}
 
 func TestRuntimeLimits(t *testing.T) {
 	const header = "0061736d0100000001070160027f7f017e030201000503010001071302066d656d6f72790200066c61796f75740000"

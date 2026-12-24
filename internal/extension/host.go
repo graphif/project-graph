@@ -2,6 +2,7 @@ package extension
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -88,6 +89,30 @@ func (h *Host) changed() {
 		h.Changed()
 	}
 }
+
+// Older manifests omit IDs. Name their bindings by command and the portable
+// key sequence, keeping the name independent of the OS and manifest order.
+func BindingID(binding sdk.Binding) p.ID {
+	if binding.ID != "" {
+		return p.ID(binding.ID)
+	}
+	name := p.KeybindingID(p.ID(binding.Command))
+	for _, step := range strings.Fields(strings.ToLower(binding.Key)) {
+		name += ".key-" + p.ID(keyNames.Replace(step))
+	}
+	// One command may reuse a shortcut in mutually exclusive contexts.
+	if condition := strings.TrimSpace(binding.When); condition != "" {
+		sum := sha256.Sum256([]byte(condition))
+		name += p.ID(fmt.Sprintf(".when-%x", sum[:8]))
+	}
+	return name
+}
+
+var keyNames = strings.NewReplacer(
+	"+", "-", "-", "minus", "=", "equals", ",", "comma", ".", "period",
+	"/", "slash", ";", "semicolon", "'", "quote", "[", "bracket-left",
+	"]", "bracket-right", "\\", "backslash", "`", "backquote", "·", "backquote",
+)
 
 func (h *Host) attach(pkg *Package) (p.Release, error) {
 	m := pkg.manifest
@@ -193,7 +218,7 @@ func (h *Host) attach(pkg *Package) (p.Release, error) {
 		}
 		group.Add(stop)
 	}
-	for i, b := range m.Contributes.Keybindings {
+	for _, b := range m.Contributes.Keybindings {
 		binding := p.Binding{Key: b.Key, Condition: b.When, Action: p.Action{Command: p.ID(b.Command)}, Priority: 10}
 		if _, err := p.NewKeys([]p.Binding{binding}, 0); err != nil {
 			return nil, err
@@ -201,7 +226,7 @@ func (h *Host) attach(pkg *Package) (p.Release, error) {
 		if binding.Command.Owner() != m.ID {
 			return nil, fmt.Errorf("扩展只能绑定自身命令")
 		}
-		stop, err := c.Bindings.Register(m.ID, p.ID(fmt.Sprintf("%s:key.%d", m.ID, i)), binding)
+		stop, err := c.Bindings.Register(m.ID, BindingID(b), binding)
 		if err != nil {
 			return nil, err
 		}

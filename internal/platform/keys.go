@@ -41,6 +41,12 @@ type Keys struct {
 	pressed   map[string]bool
 }
 
+// KeybindingID gives the default binding a stable identity independent of the
+// physical shortcut. Additional bindings use a named suffix such as .alternate.
+func KeybindingID(command ID) ID {
+	return ID(strings.Replace(string(command), ":", ":key.", 1))
+}
+
 func NormalizeKey(key string) string {
 	parts := strings.Split(strings.ToLower(key), "+")
 	mods := map[string]bool{}

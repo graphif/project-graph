@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"fmt"
 	"io/fs"
 
 	"github.com/egoist/mygo"
@@ -13,6 +14,12 @@ import (
 )
 
 func (w *Window) reload() {
+	for _, id := range w.Host.Installed() {
+		manifest, _ := w.Host.Manifest(id)
+		for i, b := range manifest.Contributes.Keybindings {
+			w.Options.RenameBinding(p.ID(fmt.Sprintf("%s:key.%d", manifest.ID, i)), extension.BindingID(b))
+		}
+	}
 	w.loaded.Update(func(n int) int { return n + 1 })
 	w.cancelMenu()
 	for _, tab := range w.Tabs {

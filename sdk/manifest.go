@@ -43,7 +43,7 @@ type ObjectType struct {
 	Defaults             map[string]json.RawMessage
 	Capabilities         []string
 }
-type Binding struct{ Key, Command, When string }
+type Binding struct{ ID, Key, Command, When string }
 type Panel struct {
 	ID, Title, Command string
 	Fields             []Field
