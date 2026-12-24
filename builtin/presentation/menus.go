@@ -3,6 +3,7 @@ package presentation
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -90,6 +91,36 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		}
 		group.Add(stop)
 	}
+	switchTab := func(delta int) func(p.Args) error {
+		return func(p.Args) error {
+			if len(win.Tabs) < 2 {
+				return nil
+			}
+			i := slices.Index(win.Tabs, win.Current)
+			return win.Switch(win.Tabs[(i+delta+len(win.Tabs))%len(win.Tabs)])
+		}
+	}
+	change := func(apply func(*w.Options)) func(p.Args) error {
+		return func(p.Args) error {
+			opt := win.Options
+			apply(&opt)
+			if err := win.Validate(opt); err != nil {
+				return err
+			}
+			if win.Setup.Persist != nil {
+				if err := win.Setup.Persist(opt); err != nil {
+					return err
+				}
+			}
+			return win.Apply(opt)
+		}
+	}
+	importAsset := func(preset string) func(p.Args) error {
+		return func(p.Args) error {
+			v := win.Current.Stage().View
+			return v.Create(context.Background(), &e.Plan{At: v.Camera.Center, Action: p.Action{Command: "prg:object.create", Args: p.Args{"preset": preset}}})
+		}
+	}
 	for _, item := range []struct {
 		id               p.ID
 		title, icon, key string
@@ -100,7 +131,7 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		{"prg:export.network-text", "复制网状结构为纯文本", "copy", "shift+e n p", copyStructure(win, false, false)},
 		{"prg:export.network-mermaid", "复制网状结构为 Mermaid", "copy", "shift+e n m", copyStructure(win, false, true)},
 		{"prg:file.new", "新建工程", "plus", "mod+n", func(p.Args) error { return win.New(context.Background()) }},
-		{"prg:file.close", "关闭标签页", "close", "mod+w", func(p.Args) error { win.CloseTab(win.Current); return nil }},
+		{"prg:file.close", "关闭标签页", "close", "alt+shift+q", func(p.Args) error { win.CloseTab(win.Current); return nil }},
 		{"prg:file.open", "从本地打开", "open", "mod+o", func(a p.Args) error {
 			var u base.URI
 			if a["uri"] != "" {
@@ -119,13 +150,43 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		{"prg:file.location", "从远程打开", "server", "", func(p.Args) error { return win.PickRemote(w.RemoteOpen) }},
 		{"prg:file.save-to-location", "保存到远程", "server", "", func(p.Args) error { return win.PickRemote(w.RemoteSave) }},
 		{"prg:file.export-remote", "导出到远程", "server", "", func(p.Args) error { return win.PickRemote(w.RemoteExport) }},
-		{"prg:workbench.settings", "设置", "settings", "", func(p.Args) error { win.Settings(); return nil }},
+		{"prg:workbench.settings", "设置", "settings", "shift+1", func(p.Args) error { win.Settings(); return nil }},
 		{"prg:workbench.create", "选择创建类型", "plus", "", func(p.Args) error { return win.ChooseObject("prg:object.create") }},
 		{"prg:workbench.properties", "对象属性", "pencil", "alt+enter", func(p.Args) error { return win.Inspect("prg:graph.property") }},
-		{"prg:workbench.open-content", "打开内容", "play", "mod+enter", func(p.Args) error { return openContent(win) }},
+		{"prg:workbench.open-content", "打开内容", "play", "mod+e", func(p.Args) error { return openContent(win) }},
 		{"prg:workbench.commands", "命令面板", "commands", "mod+shift+p", func(p.Args) error { win.Quick("> "); return nil }},
 		{"prg:workbench.quick", "快速访问", "search", "mod+p", func(p.Args) error { win.Quick(""); return nil }},
 		{"prg:workbench.search", "查找节点", "search", "mod+f", func(p.Args) error { win.Quick("@ "); return nil }},
+		{"prg:workbench.next-tab", "下一个工程", "right", "mod+tab", switchTab(1)},
+		{"prg:workbench.previous-tab", "上一个工程", "left", "mod+shift+tab", switchTab(-1)},
+		{"prg:workbench.tags", "查找标签", "search", "shift+2", func(p.Args) error { win.Quick("# "); return nil }},
+		{"prg:workbench.recent", "最近文件与草稿", "file", "shift+3", func(p.Args) error { win.Quick(""); return nil }},
+		{"prg:workbench.extensions", "管理扩展", "extension", "", func(p.Args) error { win.Extensions(); return nil }},
+		{"prg:workbench.fullscreen", "切换全屏", "expand", "mod+f11", func(p.Args) error {
+			if win.Native == nil {
+				return fmt.Errorf("当前窗口不支持全屏")
+			}
+			win.Native.ToggleFullScreen()
+			return nil
+		}},
+		{"prg:workbench.maximize", "切换最大化", "window", "mod+shift+f11", func(p.Args) error {
+			if win.Native == nil {
+				return fmt.Errorf("当前窗口不支持最大化")
+			}
+			win.Native.ToggleMaximize()
+			return nil
+		}},
+		{"prg:workbench.dark", "切换到深色主题", "palette", "b l a c k k", change(func(opt *w.Options) { opt.Theme = "prg:theme.dark" })},
+		{"prg:workbench.light", "切换到浅色主题", "palette", "w h i t e e", change(func(opt *w.Options) { opt.Theme = "prg:theme.light" })},
+		{"prg:workbench.grid-dots", "切换背景点阵", "grid", "", change(func(opt *w.Options) { opt.Grid = !opt.Grid })},
+		{"prg:workbench.grid-horizontal", "切换背景水平线", "grid", "", change(func(opt *w.Options) { opt.Canvas.Horizontal = !opt.Canvas.Horizontal })},
+		{"prg:workbench.grid-vertical", "切换背景垂直线", "grid", "", change(func(opt *w.Options) { opt.Canvas.Vertical = !opt.Canvas.Vertical })},
+		{"prg:workbench.grid-cartesian", "切换直角坐标系", "grid", "", change(func(opt *w.Options) { opt.Canvas.Cartesian = !opt.Canvas.Cartesian })},
+		{"prg:workbench.keyboard", "切换纯键盘作图", "settings", "", change(func(opt *w.Options) { opt.Keyboard = !opt.Keyboard })},
+		{"prg:workbench.select-mode", "左键选择和移动", "select", "v v v", func(p.Args) error { v := win.Current.Stage().View; v.Cancel(); v.Tool = ""; return nil }},
+		{"prg:workbench.draw-mode", "左键绘制", "pen", "b b b", func(p.Args) error { v := win.Current.Stage().View; v.Cancel(); v.Tool = "prg:tool.pen"; return nil }},
+		{"prg:file.import-image", "导入图片", "image", "", importAsset("prg:create.image")},
+		{"prg:file.import-svg", "导入 SVG", "image", "", importAsset("prg:create.svg")},
 		{"prg:workbench.split", "切换分屏", "split", "", func(p.Args) error { return win.Split(context.Background()) }},
 		{"prg:workbench.new-window", "新窗口", "window", "mod+shift+n", func(p.Args) error {
 			if win.Setup.NewWindow != nil {
@@ -159,7 +220,7 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		if item.id == "prg:workbench.pen" {
 			cmd.Checked = func(s *p.Scope) bool { return s.Lookup("prg:tool.active") == "prg:tool.pen" }
 		}
-		if item.id == "prg:workbench.create" {
+		if item.id == "prg:workbench.create" || item.id == "prg:file.import-image" || item.id == "prg:file.import-svg" {
 			cmd.Enabled = func(s *p.Scope) bool { return s.Lookup("prg:document.read-only") != true }
 		}
 		if item.id == "prg:workbench.properties" {
@@ -182,6 +243,17 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 			}
 			group.Add(stop)
 		}
+	}
+	for _, binding := range []p.Binding{
+		{Action: p.Action{Command: "prg:workbench.commands"}, Key: "mod+k"},
+		{Action: p.Action{Command: "prg:file.close"}, Key: "mod+w", Condition: "!prg:keyboard-only || prg:selection.count == 0", Priority: -1},
+	} {
+		release, err := catalog.Bindings.Register("prg", binding.Command+".alternate", binding)
+		if err != nil {
+			group.Close()
+			return nil, err
+		}
+		group.Add(release)
 	}
 	win.PieCommand = "prg:menu.open"
 	stop, err := catalog.Commands.Register("prg", win.PieCommand, p.Command{Title: "打开饼盘", Icon: "menu",

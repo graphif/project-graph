@@ -353,6 +353,7 @@ func (w *Window) Quick(query string) {
 	w.commands.Open.Set(true)
 }
 func (w *Window) Settings()   { w.settings.Set(true) }
+func (w *Window) Extensions() { w.extensions.Set(true) }
 func (w *Window) CloseTab(t *Tab) {
 	err := w.Close(t, false)
 	if errors.Is(err, d.ErrDirty) {

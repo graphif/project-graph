@@ -72,7 +72,7 @@ func (w *Window) documentTabs() {
 		ui.Spacer()
 		ui.Toolbar(func() {
 			m.Button("命令面板", "search", false, func() { w.Quick("> ") })
-			m.Button("扩展", "extension", true, func() { w.extensions.Set(true) })
+			m.Button("扩展", "extension", true, w.Extensions)
 			m.Button("设置", "settings", true, w.Settings)
 		}).Label("工作台")
 	})
