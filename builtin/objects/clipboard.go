@@ -87,6 +87,14 @@ func Copy(v *e.View) (Fragment, string, error) {
 	return part, strings.Join(labels, "\n"), nil
 }
 func Paste(ctx context.Context, v *e.View, part Fragment, at g.Point) error {
+	return paste(ctx, v, part, &at)
+}
+
+func PasteOriginal(ctx context.Context, v *e.View, part Fragment) error {
+	return paste(ctx, v, part, nil)
+}
+
+func paste(ctx context.Context, v *e.View, part Fragment, at *g.Point) error {
 	if v.ReadOnly || len(part.Objects) == 0 {
 		return fmt.Errorf("无法粘贴")
 	}
@@ -110,7 +118,10 @@ func Paste(ctx context.Context, v *e.View, part Fragment, at g.Point) error {
 	if len(selection) == 0 {
 		return fmt.Errorf("缺少粘贴目标")
 	}
-	shift := at.Sub(box.Center())
+	var shift g.Point
+	if at != nil {
+		shift = at.Sub(box.Center())
+	}
 	err := v.Doc.Apply(v.Scene.Revision(), true, func(tx *g.Tx) error {
 		files := map[string]string{}
 		for _, original := range part.Objects {
