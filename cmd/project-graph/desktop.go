@@ -84,7 +84,7 @@ func newDesktop(dir string) (*desktop, error) {
 	if err != nil {
 		return nil, err
 	}
-	app := &desktop{remote: remote, documents: svc, settings: uri, dir: dir, options: w.Options{Theme: "prg:theme.mocha", Policy: presentation.Screen, Grid: true, Timeout: 800}}
+	app := &desktop{remote: remote, documents: svc, settings: uri, dir: dir, options: w.Options{Theme: "prg:theme.mocha", Policy: presentation.Screen, Grid: true, Keyboard: true, Timeout: 800}}
 	file, _, err := store.Open(context.Background(), uri)
 	if err == nil {
 		defer file.Close()

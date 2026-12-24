@@ -123,6 +123,8 @@ func commands(c *e.Catalog, group *p.Group) error {
 				bounds = bounds.Union(b)
 			}
 		}
+		v.PreviousCamera = &e.Camera{}
+		v.PreviousCamera.Set(v.Camera.Center, v.Camera.Zoom())
 		v.Camera.Fit(bounds, 280*time.Millisecond, time.Now())
 		return nil
 	})
@@ -130,8 +132,13 @@ func commands(c *e.Catalog, group *p.Group) error {
 		e.From(in).View.Camera.Set(g.Point{}, 1)
 		return nil
 	})
-	register("prg:tree.direction-up", "向上创建分支", "up", "prg:keyboard-only && prg:selection.connectable > 0", false, func(_ context.Context, in p.Invocation, _ p.Args) error { e.From(in).View.Direction = "up"; return nil })
-	register("prg:tree.layout-down", "子树向下排列", "tree", "prg:selection.connectable > 0", true, tree)
+	extra := &shortcuts{catalog: c, group: group, register: register}
+	extra.navigation()
+	extra.arrangements()
+	extra.transformations()
+	if extra.err != nil {
+		return extra.err
+	}
 	register("prg:layout.align-bottom", "底对齐", "align", "prg:selection.alignable >= 2", true, align(1, 1))
 	register("prg:layout.align-top", "顶对齐", "align-top", "prg:selection.alignable >= 2", true, align(1, 0))
 	register("prg:layout.align-left", "左对齐", "align-left", "prg:selection.alignable >= 2", true, align(0, 0))
@@ -253,15 +260,7 @@ func commands(c *e.Catalog, group *p.Group) error {
 	if failure != nil {
 		return failure
 	}
-	stop, err := c.Commands.Register("prg", "prg:camera.move-up", p.Command{Title: "向上移动相机", Icon: "up", Hold: func(in p.Invocation, _ p.Args) (p.Release, error) {
-		v := e.From(in).View
-		v.PanVelocity.Y = 720
-		return func() { v.PanVelocity.Y = 0 }, nil
-	}})
-	if err != nil {
-		return err
-	}
-	group.Add(stop)
+
 	for i, b := range []struct {
 		key     string
 		command g.ID
@@ -271,13 +270,17 @@ func commands(c *e.Catalog, group *p.Group) error {
 		{"t t t", "prg:text.toggle-width", "", false}, {"w", "prg:camera.move-up", "", true}, {"w w", "prg:tree.direction-up", "", false},
 		{"mod+g", "prg:section.group", "", false}, {"mod+shift+g", "prg:section.ungroup", "", false},
 		{"2 2", "prg:layout.align-bottom", "down", false}, {"2 2", "prg:edge.endpoint-down", "down", false}, {"t 2 2", "prg:tree.layout-down", "", false},
-		{"8 8", "prg:edge.endpoint-up", "up", false}, {"4 4", "prg:edge.endpoint-left", "left", false}, {"6 6", "prg:edge.endpoint-right", "right", false}, {"5 5", "prg:edge.endpoint-auto", "", false},
+		{"8 8", "prg:edge.endpoint-up", "up", false}, {"4 4", "prg:edge.endpoint-left", "left", false}, {"6 6", "prg:edge.endpoint-right", "right", false}, {"5 5", "prg:edge.endpoint-auto", "center", false},
 		{"mod+z", "prg:editor.undo", "", false}, {"mod+shift+z", "prg:editor.redo", "", false}, {"mod+y", "prg:editor.redo", "", false}, {"mod+a", "prg:editor.select-all", "", false},
 		{"enter", "prg:graph.node.edit", "", false}, {"delete", "prg:editor.delete-selection", "", false}, {"f", "prg:camera.fit-selection", "", false},
 		{"8 8", "prg:layout.align-top", "up", false}, {"4 4", "prg:layout.align-left", "left", false}, {"6 6", "prg:layout.align-right", "right", false},
 		{"5 4 6", "prg:layout.align-horizontal", "", false}, {"5 8 2", "prg:layout.align-vertical", "", false},
 	} {
-		stop, err := c.Bindings.Register("prg", g.ID(fmt.Sprintf("prg:key.%d", i)), p.Binding{Key: b.key, Action: p.Action{Command: b.command}, Continuous: b.hold, Group: b.group, Condition: "prg:editor.focus"})
+		condition := canvasFocus
+		if b.command == "prg:tree.direction-up" {
+			condition = keyboardFocus
+		}
+		stop, err := c.Bindings.Register("prg", g.ID(fmt.Sprintf("prg:key.%d", i)), p.Binding{Key: b.key, Action: p.Action{Command: b.command}, Continuous: b.hold, Group: b.group, Condition: condition})
 		if err != nil {
 			return err
 		}
@@ -396,7 +399,16 @@ func branch(ctx context.Context, in p.Invocation, args p.Args) error {
 		return err
 	}
 	parent, _ := t.Tx.Get(v.Editing)
+	return addChild(ctx, in, args, parent, v.Direction)
+}
+
+func addChild(ctx context.Context, in p.Invocation, args p.Args, parent g.Object, direction string) error {
+	t := e.From(in)
+	v := t.View
 	preset := g.ID(args["targetPreset"])
+	if preset == "" {
+		preset = "prg:create.text"
+	}
 	child, _, err := v.Instantiate(preset, g.Point{}, parent.Parent)
 	if err != nil {
 		return err
@@ -412,7 +424,7 @@ func branch(ctx context.Context, in p.Invocation, args p.Args) error {
 	center := parent.Bounds.Center()
 	dx := (parent.Bounds[2]+child.Bounds[2])/2 + 96
 	dy := (parent.Bounds[3]+child.Bounds[3])/2 + 72
-	switch v.Direction {
+	switch direction {
 	case "up":
 		center.Y -= dy
 	case "down":
@@ -433,7 +445,7 @@ func branch(ctx context.Context, in p.Invocation, args p.Args) error {
 			if !ok {
 				continue
 			}
-			if v.Direction == "down" || v.Direction == "up" {
+			if direction == "down" || direction == "up" {
 				child.Bounds[0] = max(child.Bounds[0], sibling.Bounds[0]+sibling.Bounds[2]+36)
 			} else {
 				child.Bounds[1] = max(child.Bounds[1], sibling.Bounds[1]+sibling.Bounds[3]+36)
@@ -569,52 +581,80 @@ func removeObjects(tx *g.Tx, ids []string) error {
 	}
 	return nil
 }
-func tree(ctx context.Context, in p.Invocation, _ p.Args) error {
-	t := e.From(in)
-	v := t.View
-	queue := slices.Clone(in.Selection)
-	seen := map[string]bool{}
-	from, to := map[string]g.Rect{}, map[string]g.Rect{}
-	for len(queue) > 0 {
-		if err := ctx.Err(); err != nil {
-			return err
+func tree(direction string) handler {
+	return func(ctx context.Context, in p.Invocation, _ p.Args) error {
+		axis := 1
+		if direction == "left" || direction == "right" {
+			axis = 0
 		}
-		id := queue[0]
-		queue = queue[1:]
-		if seen[id] {
-			continue
+		t := e.From(in)
+		v := t.View
+		// Discover the forest before moving anything. A node belongs to the first
+		// root that reaches it, including cycles and shared descendants.
+		queue := selectedObjects(t, in.Selection, e.Connectable)
+		children := map[string][]string{}
+		nodes := map[string]g.Object{}
+		for _, o := range queue {
+			nodes[o.ID] = o
 		}
-		seen[id] = true
-		o, ok := t.Tx.Get(id)
-		if !ok || !v.Catalog.Types.Can(o, e.Connectable) {
-			continue
-		}
-		x := o.Bounds[0]
-		for _, key := range t.Tx.Related(id) {
-			edge, _ := t.Tx.Get(key)
-			if len(edge.Ends) < 2 || edge.Ends[0] != id {
-				continue
+		for i := 0; i < len(queue); i++ {
+			if err := ctx.Err(); err != nil {
+				return err
 			}
-			for _, child := range edge.Ends[1:] {
-				node, ok := t.Tx.Get(child)
-				if !ok || seen[child] || !v.Catalog.Types.Can(node, e.Movable) {
+			id := queue[i].ID
+			for _, key := range t.Tx.Related(id) {
+				edge, _ := t.Tx.Get(key)
+				if len(edge.Ends) < 2 || edge.Ends[0] != id || edge.Type == Multiple || edge.Type == "prg:edge.sync" {
 					continue
 				}
-				from[child] = node.Bounds
-				node.Bounds[0] = x
-				node.Bounds[1] = o.Bounds[1] + o.Bounds[3] + 100
-				to[child] = node.Bounds
-				t.Tx.Put(node)
-				x += node.Bounds[2] + 72
-				queue = append(queue, child)
+				for _, child := range edge.Ends[1:] {
+					if _, visited := nodes[child]; visited {
+						continue
+					}
+					node, ok := t.Tx.Get(child)
+					if !ok || protected(v, node) || !v.Catalog.Types.Can(node, e.Movable) {
+						continue
+					}
+					nodes[child] = node
+					children[id] = append(children[id], child)
+					queue = append(queue, node)
+				}
 			}
 		}
-	}
-	t.After = append(t.After, func() {
-		v.Direction = "down"
-		if len(from) > 0 && !v.ReduceMotion {
-			v.Animation = &e.Transition{From: from, To: to, Start: time.Now(), Duration: 320 * time.Millisecond, Revision: v.Doc.Revision()}
+		// Compute subtree spans bottom-up so adjacent branches cannot overlap.
+		span := map[string]float64{}
+		for _, node := range slices.Backward(queue) {
+			var size float64
+			for _, child := range children[node.ID] {
+				size += span[child] + 72
+			}
+			span[node.ID] = max(node.Bounds[3-axis], size-72)
 		}
-	})
-	return nil
+		from, to := map[string]g.Rect{}, map[string]g.Rect{}
+		for _, node := range queue {
+			box := nodes[node.ID].Bounds
+			cross := box[1-axis]
+			for _, child := range children[node.ID] {
+				target := nodes[child]
+				original := target.Bounds
+				target.Bounds[1-axis] = cross
+				target.Bounds[axis] = box[axis] + box[axis+2] + 100
+				if direction == "left" || direction == "up" {
+					target.Bounds[axis] = box[axis] - target.Bounds[axis+2] - 100
+				}
+				nodes[child] = target
+				from[child], to[child] = original, target.Bounds
+				current, _ := t.Tx.Get(child)
+				moveFamily(t, current, target.Bounds.Center().Sub(current.Bounds.Center()))
+				cross += span[child] + 72
+			}
+		}
+		t.After = append(t.After, func() {
+			v.Direction = direction
+			if len(from) > 0 && !v.ReduceMotion {
+				v.Animation = &e.Transition{From: from, To: to, Start: time.Now(), Duration: 320 * time.Millisecond, Revision: v.Doc.Revision()}
+			}
+		})
+		return nil
+	}
 }

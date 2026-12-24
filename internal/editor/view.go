@@ -150,6 +150,8 @@ type View struct {
 	toolVersion                          uint64
 	Stroke                               []Point
 	PanVelocity                          Point
+	PreviousCamera                       *Camera
+	ZoomVelocity                         float64
 	Animation                            *Transition
 	Last                                 time.Time
 	Ask                                  func(*Plan)

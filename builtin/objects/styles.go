@@ -110,58 +110,18 @@ func resizeFont(step int) handler {
 func align(axis int, fraction float64) handler {
 	return func(ctx context.Context, in p.Invocation, _ p.Args) error {
 		t := e.From(in)
-		selected := make(map[string]g.Object, len(in.Selection))
-		for _, id := range in.Selection {
-			if o, ok := t.Tx.Get(id); ok && t.View.Catalog.Types.Can(o, e.Movable) {
-				selected[id] = o
-			}
-		}
-		var roots []g.Object
-		var bounds g.Rect
-		for _, id := range in.Selection {
-			o, ok := selected[id]
-			if !ok {
-				continue
-			}
-			parent := o.Parent
-			for parent != "" {
-				if _, chosen := selected[parent]; chosen {
-					break
-				}
-				ancestor, _ := t.Tx.Get(parent)
-				parent = ancestor.Parent
-			}
-			if parent != "" {
-				continue
-			}
-			if len(roots) == 0 {
-				bounds = o.Bounds
-			} else {
-				bounds = bounds.Union(o.Bounds)
-			}
-			roots = append(roots, o)
-		}
+		roots, bounds := movableRoots(t, in.Selection)
 		if len(roots) < 2 {
 			return nil
-		}
-		var move func(g.Object, float64)
-		move = func(o g.Object, delta float64) {
-			o.Bounds[axis] += delta
-			t.Tx.Put(o)
-			if !t.View.Catalog.Types.Can(o, e.Container) {
-				return
-			}
-			for _, member := range t.Tx.Related(o.ID) {
-				child, ok := t.Tx.Get(member)
-				if ok && child.Parent == o.ID && t.View.Catalog.Types.Can(child, e.Movable) {
-					move(child, delta)
-				}
-			}
 		}
 		anchor := func(box g.Rect) float64 { return box[axis] + fraction*box[axis+2] }
 		for _, o := range roots {
 			if delta := anchor(bounds) - anchor(o.Bounds); delta != 0 {
-				move(o, delta)
+				shift := g.Point{X: delta}
+				if axis == 1 {
+					shift = g.Point{Y: delta}
+				}
+				moveFamily(t, o, shift)
 			}
 		}
 		return ctx.Err()

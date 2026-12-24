@@ -11,6 +11,22 @@ import (
 )
 
 func validateConnection(types *g.Types, tx *g.Tx, source, target, edge g.Object) error {
+	if err := checkPorts(types, source, target, edge); err != nil {
+		return err
+	}
+	for _, id := range tx.Related(source.ID) {
+		if id == edge.ID {
+			continue
+		}
+		existing, ok := tx.Get(id)
+		if ok && len(existing.Ends) > 1 && existing.Ends[0] == source.ID && slices.Contains(existing.Ends[1:], target.ID) {
+			return fmt.Errorf("目标已连接")
+		}
+	}
+	return nil
+}
+
+func checkPorts(types *g.Types, source, target, edge g.Object) error {
 	if source.ID == target.ID || !types.Can(source, e.Connectable) || !types.Can(target, e.Connectable) {
 		return fmt.Errorf("连接端点不可用")
 	}
@@ -26,15 +42,6 @@ func validateConnection(types *g.Types, tx *g.Tx, source, target, edge g.Object)
 	if port := types.Port(target); port != nil {
 		if _, ok := port(target, to, false); !ok {
 			return fmt.Errorf("无效输入端口")
-		}
-	}
-	for _, id := range tx.Related(source.ID) {
-		if id == edge.ID {
-			continue
-		}
-		existing, ok := tx.Get(id)
-		if ok && len(existing.Ends) > 1 && existing.Ends[0] == source.ID && slices.Contains(existing.Ends[1:], target.ID) {
-			return fmt.Errorf("目标已连接")
 		}
 	}
 	return nil

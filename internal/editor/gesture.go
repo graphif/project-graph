@@ -569,6 +569,12 @@ type Transition struct {
 
 func (v *View) Advance(now time.Time) bool {
 	active := v.Camera.Advance(now, v.ReduceMotion)
+	if v.ZoomVelocity != 0 {
+		if !v.Last.IsZero() {
+			v.Camera.Wheel(v.Camera.Size.Mul(.5), v.ZoomVelocity*min(.05, max(0, now.Sub(v.Last).Seconds())), now)
+		}
+		active = true
+	}
 	if v.PanVelocity != (Point{}) {
 		if !v.Last.IsZero() {
 			v.Camera.Pan(v.PanVelocity.Mul(min(.05, max(0, now.Sub(v.Last).Seconds()))))
