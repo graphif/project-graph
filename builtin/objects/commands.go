@@ -32,6 +32,22 @@ func commands(c *e.Catalog, group *p.Group) error {
 		}
 		cmd := p.Command{Title: title, Icon: icon, Enabled: enabled, Transactional: write, Run: run}
 		switch id {
+		case "prg:text.merge", "prg:text.split":
+			cmd.Prompt = true
+			label := "分隔符（n 换行，t 制表符）"
+			if id == "prg:text.merge" {
+				label = "连接符（n 换行，t 制表符，留空直接拼接）"
+			}
+			cmd.Arguments = []p.Argument{{Key: "separator", Label: label, Default: "n"}}
+		case "prg:text.font-family":
+			cmd.Prompt = true
+			cmd.Arguments = []p.Argument{{Key: "fontFamily", Label: "字体名称", Default: "Microsoft YaHei"}}
+		case "prg:text.font-weight":
+			cmd.Prompt = true
+			cmd.Arguments = []p.Argument{{Key: "fontWeight", Label: "字重", Default: "400", Options: []string{"100", "200", "300", "400", "500", "600", "700", "800", "900"}}}
+		case "prg:graph.details":
+			cmd.Prompt = true
+			cmd.Arguments = []p.Argument{{Key: "details", Label: "详细信息", Multiline: true}}
 		case "prg:object.create":
 			cmd.Arguments = []p.Argument{{Key: "text", Label: "初始文字"}}
 		case "prg:graph.node.set-color":

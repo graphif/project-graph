@@ -107,6 +107,45 @@ func TestMasterGraftAndDetach(t *testing.T) {
 	}
 }
 
+func TestMasterTextAndLayout(t *testing.T) {
+	v, ids, key := shortcutScene(t)
+	key("7 9 8")
+	key("4 5 6")
+	a, b := v.Scene.Get(ids[0]).Bounds, v.Scene.Get(ids[1]).Bounds
+	if a[2] != b[2] || a[0]+a[2] != b[0] {
+		t.Fatal(a, b)
+	}
+	key("; r e d")
+	key("alt+shift+home")
+	if color := v.Scene.Get(ids[0]).Object.Properties.String("color"); color != "#9aef44" {
+		t.Fatal(color)
+	}
+	v.Select(ids[0])
+	key("mod+delete")
+	if v.Doc.Len() != 4 || v.Scene.Get(ids[0]).Object.Properties.String("text") != "甲" {
+		t.Fatal(v.Doc.Snapshot())
+	}
+	key("mod+z")
+	v.Select(ids...)
+	key("- - r i g h t")
+	v.Select(ids[:2]...)
+	key("r u a")
+	if v.Doc.Len() != 3 || v.Scene.Get(ids[0]).Object.Properties.String("text") != "甲😀\n乙" {
+		t.Fatal(v.Doc.Snapshot())
+	}
+	key("k e i")
+	if v.Doc.Len() != 5 || len(v.Selected()) != 2 {
+		t.Fatal(v.Doc.Snapshot())
+	}
+	v.ReadOnly = true
+	revision := v.Doc.Revision()
+	key("r u a")
+	key("mod+alt+right")
+	if v.Doc.Revision() != revision {
+		t.Fatal("changed read-only graph")
+	}
+}
+
 func TestMasterCameraAndHeldKeys(t *testing.T) {
 	v, _, key := shortcutScene(t)
 	center := g.Point{X: 41, Y: 23}
