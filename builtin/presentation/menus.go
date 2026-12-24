@@ -162,6 +162,7 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		{"prg:workbench.tags", "查找标签", "search", "shift+2", func(p.Args) error { win.Quick("# "); return nil }},
 		{"prg:workbench.recent", "最近文件与草稿", "file", "shift+3", func(p.Args) error { win.Quick(""); return nil }},
 		{"prg:workbench.extensions", "管理扩展", "extension", "", func(p.Args) error { win.Extensions(); return nil }},
+		{"prg:workbench.contributions", "调试窗口 · Contributions", "layers", "", func(p.Args) error { win.ShowContributions(); return nil }},
 		{"prg:workbench.fullscreen", "切换全屏", "expand", "mod+f11", func(p.Args) error {
 			if win.Native == nil {
 				return fmt.Errorf("当前窗口不支持全屏")
@@ -333,7 +334,7 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		{"prg:menu.file", "文件", "file", []p.ID{"prg:file.new", "prg:file.open", "prg:file.location", "prg:file.save", "prg:file.save-as", "prg:file.save-to-location", "prg:file.export", "prg:file.export-remote", "prg:recent"}},
 		{"prg:menu.edit", "编辑", "pencil", []p.ID{"prg:editor.undo", "prg:editor.redo", "prg:editor.copy", "prg:editor.paste", "prg:editor.select-all", "prg:graph.node.edit", "prg:workbench.properties", "prg:graph.toggle-lock", "prg:editor.delete-selection", "prg:workbench.search"}},
 		{"prg:menu.graph", "图形", "layers", []p.ID{"prg:workbench.create", "prg:object.create", "prg:relation.create", "prg:layout.align-bottom", "prg:tree.layout-down", "prg:text.toggle-width", "prg:graph.edge.reverse", "prg:menu.edge-direction", "prg:menu.source-port", "prg:menu.target-port", "prg:section.group", "prg:section.ungroup", "prg:section.collapse", "prg:red", "prg:blue"}},
-		{"prg:menu.view", "视图", "window", []p.ID{"prg:workbench.commands", "prg:camera.fit-selection", "prg:camera.reset", "prg:workbench.pen", "prg:workbench.split", "prg:workbench.new-window", "prg:workbench.settings"}},
+		{"prg:menu.view", "视图", "window", []p.ID{"prg:workbench.commands", "prg:camera.fit-selection", "prg:camera.reset", "prg:workbench.pen", "prg:workbench.split", "prg:workbench.new-window", "prg:workbench.settings", "prg:workbench.contributions"}},
 	} {
 		stop, err = menus.Menus.Register("prg", def.id, m.Definition{Surface: m.Bar, Title: def.title, Items: def.items})
 		if err != nil {

@@ -22,10 +22,12 @@ import (
 type Host struct {
 	Catalog       *e.Catalog
 	Panels        p.Registry[sdk.Panel]
-	extensions    p.Registry[string]
+	extensions    p.Registry[sdk.Manifest]
 	Changed       func()
 	RegisterMenus func(string, sdk.Contributions) (p.Release, error)
 }
+
+func (h *Host) Manifest(id p.ID) (sdk.Manifest, bool) { return h.extensions.Get(id) }
 
 type Package struct {
 	manifest sdk.Manifest
@@ -86,6 +88,7 @@ func (h *Host) changed() {
 		h.Changed()
 	}
 }
+
 func (h *Host) attach(pkg *Package) (p.Release, error) {
 	m := pkg.manifest
 	runtime := NewRuntime(pkg.code)
@@ -96,7 +99,7 @@ func (h *Host) attach(pkg *Package) (p.Release, error) {
 			group.Close()
 		}
 	}()
-	stop, err := h.extensions.Register(m.ID, p.ID(m.ID+":extension"), m.Name)
+	stop, err := h.extensions.Register(m.ID, p.ID(m.ID+":extension"), m)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +181,11 @@ func (h *Host) attach(pkg *Package) (p.Release, error) {
 		if err != nil {
 			return nil, err
 		}
-		stop, err := c.Commands.Register(m.ID, p.ID(cmd.ID), p.Command{Title: cmd.Title, Icon: "tree", Enabled: func(s *p.Scope) bool { return s.Lookup("prg:document.read-only") != true && when.Allows(s) }, Run: func(ctx context.Context, in p.Invocation, args p.Args) error {
+		condition := "!prg:document.read-only"
+		if strings.TrimSpace(cmd.When) != "" {
+			condition += " && (" + cmd.When + ")"
+		}
+		stop, err := c.Commands.Register(m.ID, p.ID(cmd.ID), p.Command{Title: cmd.Title, Icon: "tree", Condition: condition, Enabled: func(s *p.Scope) bool { return s.Lookup("prg:document.read-only") != true && when.Allows(s) }, Run: func(ctx context.Context, in p.Invocation, args p.Args) error {
 			return layout(ctx, e.From(in).View, in.Selection, runtime, cmd.Export, args)
 		}})
 		if err != nil {

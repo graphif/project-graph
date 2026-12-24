@@ -173,6 +173,7 @@ type Command struct {
 	Checked       When
 	Transactional bool
 	Macro         []Action
+	Condition     string // Original expression for inspecting compiled Enabled predicates.
 	Enabled       When
 	Validate      func(Args) error
 	Run           func(context.Context, Invocation, Args) error

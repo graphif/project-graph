@@ -83,6 +83,9 @@ type Service struct {
 
 var validScheme = regexp.MustCompile(`^[a-z][a-z0-9+.\-]*$`)
 
+func (s *Service) RegistrationIDs() []ID                   { return s.ids.IDs() }
+func (s *Service) Registration(id ID) (Registration, bool) { return s.ids.Get(id) }
+
 func (s *Service) Register(owner string, id ID, r Registration) (p.Release, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

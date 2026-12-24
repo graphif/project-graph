@@ -69,6 +69,7 @@ type Window struct {
 	Host            *extension.Host
 	QuickProviders  p.Registry[QuickProvider]
 	extensions      *ui.Signal[bool]
+	debug           *ui.Signal[bool]
 	loaded          *ui.Signal[int]
 	manager         *extension.Manager
 	detach          p.Release
@@ -80,6 +81,7 @@ func NewWindow(w *Workspace, setup Setup) *Window {
 	w.Report = win.report
 	w.Menus.Target = menuTarget
 	win.extensions = ui.NewSignal(false)
+	win.debug = ui.NewSignal(false)
 	win.popup = ui.NewSignal[*p.Invocation](nil)
 	win.popupAt = ui.NewSignal(ui.Point{})
 	win.commands = command.NewState()
@@ -475,5 +477,6 @@ func (w *Window) Show() {
 	ui.DialogFor(w.arguments, w.argumentDialog)
 	ui.DialogFor(w.media, w.mediaDialog)
 	ui.Dialog(w.extensions, w.extensionPanel)
+	ui.Dialog(w.debug, w.contributionPanel)
 	w.schedule()
 }

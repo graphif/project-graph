@@ -30,7 +30,7 @@ func commands(c *e.Catalog, group *p.Group) error {
 			failure = err
 			return
 		}
-		cmd := p.Command{Title: title, Icon: icon, Enabled: enabled, Transactional: write, Run: run}
+		cmd := p.Command{Title: title, Icon: icon, Condition: when, Enabled: enabled, Transactional: write, Run: run}
 		switch id {
 		case "prg:text.merge", "prg:text.split":
 			cmd.Prompt = true

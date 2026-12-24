@@ -63,6 +63,9 @@ type Registry struct {
 	ordered   []Pass
 }
 
+func (r *Registry) PassIDs() []ID           { return r.passes.IDs() }
+func (r *Registry) Pass(id ID) (Pass, bool) { return r.passes.Get(id) }
+
 func (r *Registry) Versions() [4]uint64 {
 	return [4]uint64{r.Renderers.Version(), r.Routers.Version(), r.Policies.Version(), r.passes.Version()}
 }

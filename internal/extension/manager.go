@@ -123,4 +123,4 @@ func (m *Manager) Disable(id string) {
 	}
 }
 func (h *Host) Installed() []p.ID   { return h.extensions.IDs() }
-func (h *Host) Name(id p.ID) string { name, _ := h.extensions.Get(id); return name }
+func (h *Host) Name(id p.ID) string { manifest, _ := h.extensions.Get(id); return manifest.Name }
