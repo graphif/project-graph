@@ -27,10 +27,14 @@ const (
 )
 
 func (s *shortcuts) bind(id g.ID, key, when, group string, hold bool) {
+	s.bindNamed(p.KeybindingID(id), id, key, when, group, hold)
+}
+
+func (s *shortcuts) bindNamed(bindingID, id g.ID, key, when, group string, hold bool) {
 	if s.err != nil || key == "" {
 		return
 	}
-	release, err := s.catalog.Bindings.Register("prg", id, p.Binding{Key: key, Condition: when, Group: group, Continuous: hold, Action: p.Action{Command: id}})
+	release, err := s.catalog.Bindings.Register("prg", bindingID, p.Binding{Key: key, Condition: when, Group: group, Continuous: hold, Action: p.Action{Command: id}})
 	if err != nil {
 		s.err = err
 		return
@@ -85,12 +89,7 @@ func (s *shortcuts) navigation() {
 		{"up", "上", "w", "pageup", "8", g.Point{Y: -1}}, {"down", "下", "s", "pagedown", "2", g.Point{Y: 1}},
 		{"left", "左", "a", "home", "4", g.Point{X: -1}}, {"right", "右", "d", "end", "6", g.Point{X: 1}},
 	} {
-		// The original W, WW and T22 bindings retain their persistent registry IDs.
-		key := d.key
-		if key == "w" {
-			key = ""
-		}
-		s.motion(g.ID("prg:camera.move-"+d.name), "向"+d.label+"移动相机", key, d.vector.Mul(-1), 0)
+		s.motion(g.ID("prg:camera.move-"+d.name), "向"+d.label+"移动相机", d.key, d.vector.Mul(-1), 0)
 		s.camera(g.ID("prg:camera.page-"+d.name), "向"+d.label+"翻页", d.page, func(v *e.View) {
 			v.Camera.Pan(g.Point{X: -d.vector.X * v.Camera.Size.X, Y: -d.vector.Y * v.Camera.Size.Y})
 		})
@@ -99,14 +98,10 @@ func (s *shortcuts) navigation() {
 			e.From(in).View.Direction = d.name
 			return nil
 		})
-		if d.name != "up" {
-			s.bind(direction, d.key+" "+d.key, keyboardFocus, "", false)
-		}
+		s.bind(direction, d.key+" "+d.key, keyboardFocus, "", false)
 		layout := g.ID("prg:tree.layout-" + d.name)
 		s.register(layout, "子树向"+d.label+"排列", "tree", selectedNodes, true, tree(d.name))
-		if d.name != "down" {
-			s.bind(layout, "t "+d.number+" "+d.number, canvasFocus, "", false)
-		}
+		s.bind(layout, "t "+d.number+" "+d.number, canvasFocus, "", false)
 		for _, op := range []struct {
 			name, title, key, when string
 			write                  bool

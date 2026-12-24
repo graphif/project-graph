@@ -2,8 +2,11 @@ package presentation
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
+	"path"
 	"slices"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -237,7 +240,7 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		}
 		group.Add(stop)
 		if item.key != "" {
-			stop, err = catalog.Bindings.Register("prg", item.id, p.Binding{Key: item.key, Action: p.Action{Command: item.id}})
+			stop, err = catalog.Bindings.Register("prg", p.KeybindingID(item.id), p.Binding{Key: item.key, Action: p.Action{Command: item.id}})
 			if err != nil {
 				group.Close()
 				return nil, err
@@ -249,7 +252,7 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		{Action: p.Action{Command: "prg:workbench.commands"}, Key: "mod+k"},
 		{Action: p.Action{Command: "prg:file.close"}, Key: "mod+w", Condition: "!prg:keyboard-only || prg:selection.count == 0", Priority: -1},
 	} {
-		release, err := catalog.Bindings.Register("prg", binding.Command+".alternate", binding)
+		release, err := catalog.Bindings.Register("prg", p.KeybindingID(binding.Command)+".alternate", binding)
 		if err != nil {
 			group.Close()
 			return nil, err
@@ -303,10 +306,14 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		}
 		group.Add(stop)
 	}
+	// Disambiguate identical filenames without exposing the full URI in the ID.
 	stop, err = menus.Providers.Register("prg", "prg:recent", func(ctx context.Context, in p.Invocation) ([]m.Entry, error) {
 		var out []m.Entry
-		for i, u := range win.Documents.Recent() {
-			out = append(out, m.Entry{ID: p.ID(fmt.Sprintf("prg:recent.%d", i)), Title: win.FileTitle(u), Icon: "clock", Action: p.Action{Command: "prg:file.open", Args: p.Args{"uri": u.String()}}})
+		for _, u := range win.Documents.Recent() {
+			name := strings.FieldsFunc(strings.ToLower(path.Base(u.Path())), func(ch rune) bool { return !(ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9') })
+			hash := sha256.Sum256([]byte(u.String()))
+			id := p.ID(fmt.Sprintf("prg:recent.file-%s-%x", strings.Join(name, "-"), hash[:10]))
+			out = append(out, m.Entry{ID: id, Title: win.FileTitle(u), Icon: "clock", Action: p.Action{Command: "prg:file.open", Args: p.Args{"uri": u.String()}}})
 		}
 		return out, nil
 	})
@@ -374,6 +381,7 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 	for _, id := range []p.ID{"prg:file.open", "prg:file.save", "prg:editor.undo", "prg:editor.redo", "prg:workbench.create", "prg:workbench.pen", "prg:camera.fit-selection", "prg:layout.align-bottom"} {
 		win.Setup.Toolbar = append(win.Setup.Toolbar, p.Action{Command: id})
 	}
+	migrateContributionIDs(win)
 	return group.Close, nil
 }
 
@@ -428,8 +436,8 @@ func contextGroups(c *m.Catalog, group *p.Group) error {
 			if surface == m.Popup && i < 2 {
 				entry.Layout, entry.Columns = "grid", 3
 				var corners [4]p.ID
-				for index := range corners {
-					key := p.ID(fmt.Sprintf("%s.corner-%d", entry.ID, index))
+				for index, position := range []string{"top-left", "top-right", "bottom-left", "bottom-right"} {
+					key := entry.ID + ".corner-" + p.ID(position)
 					stop, err := c.Entries.Register("prg", key, m.Entry{ID: key, Separator: true})
 					if err != nil {
 						return err

@@ -277,58 +277,36 @@ func commands(c *e.Catalog, group *p.Group) error {
 		return failure
 	}
 
-	for i, b := range []struct {
+	for _, b := range []struct {
 		key     string
 		command g.ID
 		group   string
-		hold    bool
 	}{
-		{"t t t", "prg:text.toggle-width", "", false}, {"w", "prg:camera.move-up", "", true}, {"w w", "prg:tree.direction-up", "", false},
-		{"mod+g", "prg:section.group", "", false}, {"mod+shift+g", "prg:section.ungroup", "", false},
-		{"2 2", "prg:layout.align-bottom", "down", false}, {"2 2", "prg:edge.endpoint-down", "down", false}, {"t 2 2", "prg:tree.layout-down", "", false},
-		{"8 8", "prg:edge.endpoint-up", "up", false}, {"4 4", "prg:edge.endpoint-left", "left", false}, {"6 6", "prg:edge.endpoint-right", "right", false}, {"5 5", "prg:edge.endpoint-auto", "center", false},
-		{"mod+z", "prg:editor.undo", "", false}, {"mod+shift+z", "prg:editor.redo", "", false}, {"mod+y", "prg:editor.redo", "", false}, {"mod+a", "prg:editor.select-all", "", false},
-		{"enter", "prg:graph.node.edit", "", false}, {"delete", "prg:editor.delete-selection", "", false}, {"f", "prg:camera.fit-selection", "", false},
-		{"8 8", "prg:layout.align-top", "up", false}, {"4 4", "prg:layout.align-left", "left", false}, {"6 6", "prg:layout.align-right", "right", false},
-		{"5 4 6", "prg:layout.align-horizontal", "", false}, {"5 8 2", "prg:layout.align-vertical", "", false},
+		{"t t t", "prg:text.toggle-width", ""},
+		{"mod+g", "prg:section.group", ""}, {"mod+shift+g", "prg:section.ungroup", ""},
+		{"2 2", "prg:layout.align-bottom", "down"}, {"2 2", "prg:edge.endpoint-down", "down"},
+		{"8 8", "prg:edge.endpoint-up", "up"}, {"4 4", "prg:edge.endpoint-left", "left"}, {"6 6", "prg:edge.endpoint-right", "right"}, {"5 5", "prg:edge.endpoint-auto", "center"},
+		{"mod+z", "prg:editor.undo", ""}, {"mod+shift+z", "prg:editor.redo", ""}, {"mod+a", "prg:editor.select-all", ""},
+		{"enter", "prg:graph.node.edit", ""}, {"delete", "prg:editor.delete-selection", ""}, {"f", "prg:camera.fit-selection", ""},
+		{"8 8", "prg:layout.align-top", "up"}, {"4 4", "prg:layout.align-left", "left"}, {"6 6", "prg:layout.align-right", "right"},
+		{"5 4 6", "prg:layout.align-horizontal", ""}, {"5 8 2", "prg:layout.align-vertical", ""},
 	} {
-		condition := canvasFocus
-		if b.command == "prg:tree.direction-up" {
-			condition = keyboardFocus
-		}
-		stop, err := c.Bindings.Register("prg", g.ID(fmt.Sprintf("prg:key.%d", i)), p.Binding{Key: b.key, Action: p.Action{Command: b.command}, Continuous: b.hold, Group: b.group, Condition: condition})
-		if err != nil {
-			return err
-		}
-		group.Add(stop)
+		extra.bind(b.command, b.key, canvasFocus, b.group, false)
 	}
-	bind := func(id p.ID, key, condition string) error {
-		stop, err := c.Bindings.Register("prg", id, p.Binding{Key: key, Action: p.Action{Command: id}, Condition: condition})
-		if err == nil {
-			group.Add(stop)
-		}
-		return err
-	}
+	extra.bindNamed("prg:key.editor.redo.alternate", "prg:editor.redo", "mod+y", canvasFocus, "", false)
 	for _, option := range PortOptions {
 		for index, prefix := range []string{"e s ", "e t "} {
-			if err := bind(PortCommand(index, option.Side), prefix+option.Key, "prg:editor.focus"); err != nil {
-				return err
-			}
+			extra.bind(PortCommand(index, option.Side), prefix+option.Key, canvasFocus, "", false)
 		}
 	}
 	for _, style := range StyleGroups {
 		for _, choice := range style.Choices {
-			if choice.Key != "" {
-				if err := bind(style.Command(choice.Value), choice.Key, "prg:editor.focus"); err != nil {
-					return err
-				}
-			}
+			extra.bind(style.Command(choice.Value), choice.Key, canvasFocus, "", false)
 		}
 	}
-	if err := bind("prg:text.font-larger", "mod+=", "prg:editor.focus && prg:keyboard-only"); err != nil {
-		return err
-	}
-	return bind("prg:text.font-smaller", "mod+-", "prg:editor.focus && prg:keyboard-only")
+	extra.bind("prg:text.font-larger", "mod+=", keyboardFocus, "", false)
+	extra.bind("prg:text.font-smaller", "mod+-", keyboardFocus, "", false)
+	return extra.err
 }
 func each(cap g.ID, change func(*g.Object, p.Args) error) handler {
 	return func(ctx context.Context, in p.Invocation, args p.Args) error {

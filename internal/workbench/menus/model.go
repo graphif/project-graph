@@ -72,6 +72,58 @@ type Overrides struct {
 	Definitions map[p.ID]Definition     `json:"definitions,omitempty"`
 	Baseline    map[p.ID][]p.ID         `json:"baseline,omitempty"`
 }
+
+// RenameEntry updates persisted references, including local customizations and
+// the baseline used to merge newly contributed entries into an edited menu.
+func (o *Overrides) RenameEntry(old, id p.ID) {
+	if old == id {
+		return
+	}
+	rename := func(items []p.ID) {
+		for i, key := range items {
+			if key == old {
+				items[i] = id
+			}
+		}
+	}
+	for _, items := range o.Items {
+		rename(items)
+	}
+	for _, items := range o.Baseline {
+		rename(items)
+	}
+	for _, def := range o.Definitions {
+		rename(def.Items)
+	}
+	flags := func(values map[p.ID]bool) {
+		if value, ok := values[old]; ok {
+			values[id] = value
+			delete(values, old)
+		}
+	}
+	flags(o.Hidden)
+	for _, values := range o.Removed {
+		flags(values)
+	}
+	entries := func(values map[p.ID]Entry) {
+		for key, entry := range values {
+			if entry.Ref == old {
+				entry.Ref = id
+				values[key] = entry
+			}
+			if key == old {
+				entry.ID = id
+				values[id] = entry
+				delete(values, old)
+			}
+		}
+	}
+	entries(o.Entries)
+	for _, values := range o.Local {
+		entries(values)
+	}
+}
+
 type Item struct {
 	Entry
 	Shortcut         string

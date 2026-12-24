@@ -30,6 +30,7 @@ type Setup struct {
 	NewWindow                func()
 	NewRemote                RemoteForm
 	ManageRemote             func(base.URI) RemoteActions
+	MigrateMenus             func(*m.Overrides)
 	Persist                  func(Options) error
 	Example                  fs.FS
 	Package                  func(string) (fs.FS, func() error, error)

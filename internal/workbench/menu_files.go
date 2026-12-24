@@ -70,6 +70,9 @@ func (w *Window) importMenus(layout *m.Layout, refresh func()) {
 				return
 			}
 			if err == nil {
+				if w.Setup.MigrateMenus != nil {
+					w.Setup.MigrateMenus(&options)
+				}
 				err = w.Menus.Validate(options)
 			}
 			if err != nil {

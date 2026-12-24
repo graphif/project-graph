@@ -242,11 +242,14 @@ func RegisterWithText(c *e.Catalog, metrics TextMetrics) (p.Release, error) {
 		}
 		group.Add(release)
 	}
-	for i, rule := range []struct{ gesture, held, preset, target string }{
-		{"primary.double.empty", "", "text", ""}, {"primary.double.empty", "backquote", "point", ""},
-		{"secondary.drag.target", "", "line", ""}, {"secondary.drag.target", "c", "spline", ""},
-		{"secondary.drag.empty", "", "line", "text"}, {"secondary.click.target", "", "arc", ""},
-		{"text.tab", "", "line", "text"},
+	for _, rule := range []struct{ name, gesture, held, preset, target string }{
+		{"create-text", "primary.double.empty", "", "text", ""},
+		{"create-point", "primary.double.empty", "backquote", "point", ""},
+		{"connect-line", "secondary.drag.target", "", "line", ""},
+		{"connect-spline", "secondary.drag.target", "c", "spline", ""},
+		{"connect-new-text", "secondary.drag.empty", "", "line", "text"},
+		{"connect-arc", "secondary.click.target", "", "arc", ""},
+		{"create-child", "text.tab", "", "line", "text"},
 	} {
 		cmd := g.ID("prg:object.create")
 		if strings.HasPrefix(rule.gesture, "secondary") {
@@ -266,7 +269,8 @@ func RegisterWithText(c *e.Catalog, metrics TextMetrics) (p.Release, error) {
 		if rule.held != "" {
 			binding.Held = []string{rule.held}
 		}
-		release, err := c.Gestures.Register("prg", g.ID(fmt.Sprintf("prg:gesture.%d", i)), binding)
+		id := g.ID("prg:gesture." + rule.name)
+		release, err := c.Gestures.Register("prg", id, binding)
 		if err != nil {
 			group.Close()
 			return nil, err

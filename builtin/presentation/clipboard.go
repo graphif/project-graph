@@ -72,7 +72,7 @@ func registerClipboard(win *w.Window, group *p.Group) error {
 			return err
 		}
 		group.Add(release)
-		release, err = win.Editor.Bindings.Register("prg", item.id, p.Binding{Key: item.key, Action: p.Action{Command: item.id}})
+		release, err = win.Editor.Bindings.Register("prg", p.KeybindingID(item.id), p.Binding{Key: item.key, Action: p.Action{Command: item.id}})
 		if err != nil {
 			return err
 		}
