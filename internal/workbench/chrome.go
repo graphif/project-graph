@@ -321,10 +321,11 @@ func (w *Window) commandItems() []command.Item {
 			continue
 		}
 		a := p.Action{Command: id}
-		if cmd.Validate != nil && cmd.Validate(nil) != nil {
+		if !cmd.Prompt && cmd.Validate != nil && cmd.Validate(nil) != nil {
 			continue
 		}
-		list = append(list, command.Item{ID: string(id), Title: cmd.Title, Keywords: prefix + cmd.Title + " " + string(id), Detail: in.Keys.Shortcut(&w.Editor.Commands, in, a), Disabled: !w.Editor.Commands.Available(a, in)})
+		shortcut := in.Keys.Shortcut(&w.Editor.Commands, in, a)
+		list = append(list, command.Item{ID: string(id), Title: cmd.Title, Keywords: prefix + cmd.Title + " " + string(id) + " " + shortcut, Detail: shortcut, Disabled: !w.Editor.Commands.Available(a, in)})
 	}
 	return list
 }

@@ -57,6 +57,7 @@ type Window struct {
 	closing         *ui.Signal[*Tab]
 	creating        *ui.Signal[*creation]
 	inspector       *ui.Signal[*inspection]
+	arguments       *ui.Signal[*argumentRequest]
 	media           *ui.Signal[*mediaView]
 	timer           *time.Timer
 	jobs            []*fileJob
@@ -92,6 +93,7 @@ func NewWindow(w *Workspace, setup Setup) *Window {
 	win.lifetime, win.shutdown = context.WithCancel(context.Background())
 	win.creating = ui.NewSignal[*creation](nil)
 	win.inspector = ui.NewSignal[*inspection](nil)
+	win.arguments = ui.NewSignal[*argumentRequest](nil)
 	win.media = ui.NewSignal[*mediaView](nil)
 	win.loaded = ui.NewSignal(0)
 	win.Host = &extension.Host{Catalog: w.Editor, Changed: win.reload, RegisterMenus: w.Menus.RegisterExtension}
@@ -114,6 +116,9 @@ func (w *Window) report(err error) {
 	}
 }
 func (w *Window) attach(stage *Stage) {
+	stage.View.AskArguments = func(in p.Invocation, a p.Action, cmd p.Command) {
+		w.arguments.Set(&argumentRequest{stage: stage, in: in, action: a, cmd: cmd, revision: stage.View.Doc.Revision()})
+	}
 	stage.Context = func(at ui.Point, local e.Point, hit string) {
 		if hit != "" && !stage.View.Selection[hit] {
 			stage.View.Select(hit)
@@ -252,7 +257,7 @@ func (w *Window) dispatch(stage *Stage, in p.Invocation, a p.Action) {
 		return
 	}
 	stage.Refresh(err)
-	if stage.Editing.Peek() == "" && !w.settings.Peek() && !w.commands.Open.Peek() && w.remote.Peek() == nil {
+	if stage.Editing.Peek() == "" && !w.settings.Peek() && !w.commands.Open.Peek() && w.remote.Peek() == nil && w.arguments.Peek() == nil {
 		stage.Canvas.Focus()
 	}
 }
@@ -347,7 +352,7 @@ func (w *Window) Quick(query string) {
 	w.commands.Query.Set(query)
 	w.commands.Open.Set(true)
 }
-func (w *Window) Settings() { w.settings.Set(true) }
+func (w *Window) Settings()   { w.settings.Set(true) }
 func (w *Window) CloseTab(t *Tab) {
 	err := w.Close(t, false)
 	if errors.Is(err, d.ErrDirty) {
@@ -462,6 +467,7 @@ func (w *Window) Show() {
 	w.dialogs()
 	ui.DialogFor(w.creating, w.presetDialog)
 	ui.DialogFor(w.inspector, w.propertyDialog)
+	ui.DialogFor(w.arguments, w.argumentDialog)
 	ui.DialogFor(w.media, w.mediaDialog)
 	ui.Dialog(w.extensions, w.extensionPanel)
 	w.schedule()

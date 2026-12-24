@@ -168,6 +168,7 @@ type Command struct {
 	Title         string
 	Icon          string
 	Arguments     []Argument
+	Prompt        bool // Ask for missing arguments on interactive invocation.
 	Category      string
 	Checked       When
 	Transactional bool
@@ -184,6 +185,7 @@ type Argument struct {
 	Key, Label, Default string
 	Options             []string
 	Color               bool
+	Multiline           bool
 }
 type Commands struct{ Registry[Command] }
 
@@ -252,7 +254,7 @@ func (c *Commands) Sequence(ctx context.Context, in Invocation, actions []Action
 
 func (c *Commands) Available(a Action, in Invocation) bool {
 	cmd, ok := c.Get(a.Command)
-	return ok && cmd.Enabled.Allows(in.Scope) && (cmd.Validate == nil || cmd.Validate(a.Args) == nil)
+	return ok && cmd.Enabled.Allows(in.Scope) && (cmd.Prompt && len(a.Args) == 0 || cmd.Validate == nil || cmd.Validate(a.Args) == nil)
 }
 func (c *Commands) Execute(ctx context.Context, in Invocation, a Action) error {
 	if err := ctx.Err(); err != nil {

@@ -147,7 +147,7 @@ func (k *Keys) Shortcut(c *Commands, in Invocation, action Action) string {
 	var best *Binding
 	for i := range k.bindings {
 		b := &k.bindings[i]
-		if b.Disabled || b.Continuous || b.Command != action.Command || !maps.Equal(b.Args, action.Args) || best != nil && best.Priority > b.Priority {
+		if b.Disabled || b.Command != action.Command || !maps.Equal(b.Args, action.Args) || best != nil && best.Priority > b.Priority {
 			continue
 		}
 		n := &k.root
@@ -155,7 +155,7 @@ func (k *Keys) Shortcut(c *Commands, in Invocation, action Action) string {
 			n = n.next[key]
 		}
 		var probe Keys
-		for _, winner := range probe.choose(n.end, c, in, false) {
+		for _, winner := range probe.choose(n.end, c, in, b.Continuous) {
 			if !winner.Disabled && winner.Command == action.Command && maps.Equal(winner.Args, action.Args) {
 				best = b
 				break

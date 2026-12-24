@@ -153,6 +153,7 @@ type View struct {
 	Animation                            *Transition
 	Last                                 time.Time
 	Ask                                  func(*Plan)
+	AskArguments                         func(p.Invocation, p.Action, p.Command)
 	Changed                              func()
 }
 
@@ -278,6 +279,13 @@ func (v *View) Run(ctx context.Context, in p.Invocation, actions ...p.Action) er
 		return fmt.Errorf("选区已改变")
 	}
 	in.Scope = v.Invocation(in.Source).Scope
+	if len(actions) == 1 && len(actions[0].Args) == 0 && v.AskArguments != nil {
+		action := actions[0]
+		if cmd, ok := v.Catalog.Commands.Get(action.Command); ok && cmd.Prompt && cmd.Enabled.Allows(in.Scope) {
+			v.AskArguments(in, action, cmd)
+			return ctx.Err()
+		}
+	}
 	defer v.Update()
 	return v.Catalog.Commands.Sequence(ctx, in, actions, func(ctx context.Context, call p.Invocation, run func(p.Invocation) error) error {
 		if v.ReadOnly {

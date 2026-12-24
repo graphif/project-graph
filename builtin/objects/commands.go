@@ -35,6 +35,7 @@ func commands(c *e.Catalog, group *p.Group) error {
 		case "prg:object.create":
 			cmd.Arguments = []p.Argument{{Key: "text", Label: "初始文字"}}
 		case "prg:graph.node.set-color":
+			cmd.Prompt = true
 			cmd.Arguments = []p.Argument{{Key: "color", Label: "填充颜色", Color: true, Default: "#89b4fa"}}
 			cmd.Validate = func(args p.Args) error {
 				val, ok := args["color"]
@@ -44,6 +45,7 @@ func commands(c *e.Catalog, group *p.Group) error {
 				return validateColor(val)
 			}
 		case "prg:graph.edge.set-route":
+			cmd.Prompt = true
 			cmd.Arguments = []p.Argument{{Key: "route", Label: "路径样式", Options: []string{"line", "curve", "orthogonal", "arc", "spline"}, Default: "curve"}}
 			cmd.Validate = func(args p.Args) error {
 				if !slices.Contains([]string{"line", "curve", "orthogonal", "arc", "spline"}, args["route"]) {

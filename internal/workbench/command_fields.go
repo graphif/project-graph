@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -58,9 +59,47 @@ func labeled(icon, title string, content func()) {
 	})
 }
 
-func commandFields(cmd p.Command, original p.Args, commit func(p.Args)) {
+type argumentRequest struct {
+	stage    *Stage
+	in       p.Invocation
+	action   p.Action
+	cmd      p.Command
+	revision uint64
+}
+
+func (w *Window) argumentDialog(q *argumentRequest, panel ui.Element) {
+	panel.Label(q.cmd.Title).Style(s.Width(440), s.Gap(12), panelMotion)
+	heading(q.cmd.Icon, q.cmd.Title)
 	args := p.Args{}
-	maps.Copy(args, original)
+	for _, arg := range q.cmd.Arguments {
+		args[arg.Key] = arg.Default
+		if len(q.in.Selection) == 1 {
+			if o, ok := q.stage.View.Doc.Get(q.in.Selection[0]); ok && o.Properties[arg.Key] != nil {
+				if str := o.Properties.String(arg.Key); str != "" {
+					args[arg.Key] = str
+				} else if len(arg.Options) > 0 && slices.Contains(arg.Options, string(o.Properties[arg.Key])) {
+					args[arg.Key] = string(o.Properties[arg.Key])
+				}
+			}
+		}
+	}
+	declaredFields(q.cmd, args, func(updated p.Args) { args = updated })
+	ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+		m.Button("取消", "close", false, func() { w.arguments.Set(nil) })
+		m.Primary("应用", "check", func() {
+			if w.Current == nil || w.Current.Stage() != q.stage || q.stage.View.Doc.Revision() != q.revision {
+				w.arguments.Set(nil)
+				w.report(fmt.Errorf("工程已改变，请重新执行命令"))
+				return
+			}
+			q.action.Args = args
+			w.arguments.Set(nil)
+			w.dispatch(q.stage, q.in, q.action)
+		})
+	})
+}
+
+func declaredFields(cmd p.Command, args p.Args, commit func(p.Args)) map[string]bool {
 	declared := map[string]bool{}
 	for _, arg := range cmd.Arguments {
 		declared[arg.Key] = true
@@ -74,6 +113,8 @@ func commandFields(cmd p.Command, original p.Args, commit func(p.Args)) {
 			switch {
 			case arg.Color:
 				colorField(arg.Label, value)
+			case arg.Multiline:
+				ui.TextArea(value).Lines(4, 10).Label(arg.Label).Style(s.Width(s.Fill))
 			case len(arg.Options) > 0:
 				ui.SelectNamed(value, arg.Options, optionTitle).Label(arg.Label).Style(s.Width(s.Fill))
 			default:
@@ -81,6 +122,13 @@ func commandFields(cmd p.Command, original p.Args, commit func(p.Args)) {
 			}
 		})
 	}
+	return declared
+}
+
+func commandFields(cmd p.Command, original p.Args, commit func(p.Args)) {
+	args := p.Args{}
+	maps.Copy(args, original)
+	declared := declaredFields(cmd, args, commit)
 	var extras []string
 	for key := range args {
 		if !declared[key] {
