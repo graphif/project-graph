@@ -137,6 +137,7 @@ func (w *Window) attach(stage *Stage) {
 			return false
 		}
 		if k == "escape" {
+			stage.View.Keys.Clear()
 			w.cancelMenu()
 			return true
 		}
@@ -322,6 +323,9 @@ func (w *Window) confirm(i int) {
 		return
 	}
 	session.Select(i)
+	if i >= 0 {
+		w.Current.Stage().View.Keys.Clear()
+	}
 	if i >= 0 && i < len(session.Items) && len(session.Items[i].Children) > 0 {
 		next := *session
 		session.Closed = true

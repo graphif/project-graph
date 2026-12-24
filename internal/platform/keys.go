@@ -258,6 +258,9 @@ func (k *Keys) Press(key string, now time.Time, c *Commands, in Invocation) ([]A
 	out := k.Expire(now, c, in)
 	if n := k.root.next[key]; n != nil {
 		for _, b := range k.choose(n.end, c, in, true) {
+			if b.Exclusive && slices.Contains(k.Next, key) {
+				continue
+			}
 			if b.Disabled {
 				continue
 			}
@@ -275,6 +278,18 @@ func (k *Keys) Press(key string, now time.Time, c *Commands, in Invocation) ([]A
 			}
 			if b.Exclusive {
 				k.Clear()
+				// A pie trigger can also start a sequence. Choosing a slice or
+				// cancelling clears it, releasing in the center keeps it alive.
+				for step, child := range n.next {
+					if child.available(c, in) {
+						k.Next = append(k.Next, step)
+					}
+				}
+				if len(k.Next) > 0 {
+					slices.Sort(k.Next)
+					k.Pending = []string{key}
+					k.Last = now
+				}
 				return nil, nil
 			}
 		}
