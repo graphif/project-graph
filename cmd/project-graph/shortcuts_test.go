@@ -12,7 +12,6 @@ func TestMasterCommandEntryPoints(t *testing.T) {
 	s := settingsWindow(t, t.TempDir())
 	stage := s.win.Current.Stage()
 	v := stage.View
-	t.Logf("%d commands, %d bindings", len(s.win.Editor.Commands.IDs()), len(s.win.Editor.Bindings.IDs()))
 	for _, id := range s.win.Editor.Bindings.IDs() {
 		binding, _ := s.win.Editor.Bindings.Get(id)
 		if _, ok := s.win.Editor.Commands.Get(binding.Command); !ok {

@@ -81,11 +81,11 @@
 | 功能 | 进度 | 当前可用 | master 还有哪些操作 | 原版依据 |
 |---|---|---|---|---|
 | 扩展 | 部分 | 本地加载和停用 WASM 扩展，声明式原生面板、对象与命令，思维导图示例 | 原版扩展包安装、扩展市场入口、按扩展浏览主题和原版扩展实体点击回调。原生扩展接口按计划第 10 节独立定义 | [扩展设置][extensions] · [实体点击][extensionclick] |
-| 命令行 | 缺少 | 应用提供绘制、压力和回归测量参数 | 通过 `tool list`、`tool describe` 和 `tool invoke` 枚举、查看和调用工程工具 | [CLI][cli] |
+| 命令行 | 缺少 | 主程序直接启动桌面编辑器，性能回归由独立工具运行 | 通过 `tool list`、`tool describe` 和 `tool invoke` 枚举、查看和调用工程工具 | [CLI][cli] |
 | AI 与账户 | 缺少 | 本地编辑和用户配置的远程文件连接 | 登录与账户面板、AI 对话与工具窗口、根据所选文本生成树、网络或摘要。原版按服务配置启用相关入口 | [账户][account] · [AI 工具][ai] · [访问条件][flags] |
 | 多人协作 | M10 | 同一进程的多个视图可共享一份文档 | 创建、加入和离开房间，其他成员的光标和聊天、远端修改同步与冲突处理。按计划在 M10 单独实施 | [协作窗口][room] · [协作服务][collab] |
 
-原生入口见 [程序参数](cmd/project-graph/main.go)、[扩展管理](internal/workbench/extensions.go) 和 [扩展 SDK](sdk/README.md)。多人协作的交付范围见 [开发顺序](PLAN.md#milestones)。
+原生入口见 [桌面启动](cmd/project-graph/main.go)、[扩展管理](internal/workbench/extensions.go) 和 [扩展 SDK](sdk/README.md)。多人协作的交付范围见 [开发顺序](PLAN.md#milestones)。
 
 ## 核对方式
 

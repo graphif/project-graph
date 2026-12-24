@@ -14,6 +14,8 @@ import (
 	w "github.com/graphif/project-graph/internal/workbench"
 )
 
+var samples = [...]string{"项目 Graph", "节点 Node", "绘制 240Hz", "视图 View", "任务 M0", "测试 App", "中文 Go", "曲线 GPU"}
+
 var regressionNames = []string{"viewport-full", "viewport-screen", "dense-full", "dense-adaptive"}
 
 type regressionScene struct {

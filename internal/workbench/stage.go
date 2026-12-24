@@ -29,7 +29,6 @@ type Stage struct {
 	Intercept          func(string, bool) bool
 	drawing            painter
 	Stats              r.Stats
-	Draws              int
 	Generated          int
 	Direct             bool
 	cache              sceneCache
@@ -417,7 +416,6 @@ func (a *Stage) key(ev ui.KeyEvent, down bool) bool {
 }
 func (a *Stage) Draw(p *ui.Painter, b ui.Rect) {
 	v := a.View
-	a.Draws++
 	v.Camera.Size = g.Point{X: float64(b.W), Y: float64(b.H)}
 	if v.Advance(p.Now()) {
 		p.AnimationFrame()
