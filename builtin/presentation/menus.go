@@ -95,6 +95,10 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		title, icon, key string
 		run              func(p.Args) error
 	}{
+		{"prg:export.tree-text", "复制树结构为缩进文本", "copy", "shift+e t p", copyStructure(win, true, false)},
+		{"prg:export.tree-markdown", "复制树结构为 Markdown", "copy", "shift+e t m", copyStructure(win, true, true)},
+		{"prg:export.network-text", "复制网状结构为纯文本", "copy", "shift+e n p", copyStructure(win, false, false)},
+		{"prg:export.network-mermaid", "复制网状结构为 Mermaid", "copy", "shift+e n m", copyStructure(win, false, true)},
 		{"prg:file.new", "新建工程", "plus", "mod+n", func(p.Args) error { return win.New(context.Background()) }},
 		{"prg:file.close", "关闭标签页", "close", "mod+w", func(p.Args) error { win.CloseTab(win.Current); return nil }},
 		{"prg:file.open", "从本地打开", "open", "mod+o", func(a p.Args) error {
@@ -141,6 +145,14 @@ func RegisterWorkbench(win *w.Window) (p.Release, error) {
 		}},
 	} {
 		cmd := p.Command{Title: item.title, Icon: item.icon, Run: func(_ context.Context, _ p.Invocation, args p.Args) error { return item.run(args) }}
+		switch item.id {
+		case "prg:export.tree-text", "prg:export.tree-markdown":
+			cmd.Enabled = func(s *p.Scope) bool {
+				return s.Lookup("prg:selection.count") == 1 && s.Lookup("prg:selection.type") == string(objects.Text)
+			}
+		case "prg:export.network-text", "prg:export.network-mermaid":
+			cmd.Enabled = func(s *p.Scope) bool { n, _ := s.Lookup("prg:selection.nodes").(int); return n > 0 }
+		}
 		if item.id == "prg:file.save" {
 			cmd.Enabled = func(s *p.Scope) bool { return s.Can("prg:document.save") }
 		}
