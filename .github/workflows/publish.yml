@@ -132,12 +132,17 @@ jobs:
             dist: "src-tauri/target/release/bundle/**/*.{deb,rpm,sig}"
           - platform: "windows-latest"
             dist: "src-tauri/target/release/bundle/nsis"
+          - platform: "windows-latest"
+            runner: "windows-11-arm"
+            dist: "src-tauri/target/release/bundle/nsis"
           - platform: "macos-latest"
             args: "--target universal-apple-darwin"
             rust_targets: "aarch64-apple-darwin,x86_64-apple-darwin"
             dist: "src-tauri/target/universal-apple-darwin/release/bundle/**/*.{dmg,tar.gz,sig}"
 
-    runs-on: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner || matrix.platform }}
+    # A failed Windows Arm64 build must not hold back the rest.
+    continue-on-error: ${{ matrix.runner == 'windows-11-arm' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -415,10 +420,20 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Windows - Rename and upload
-        if: matrix.platform == 'windows-latest'
+        if: matrix.platform == 'windows-latest' && !matrix.runner
         run: |
           gh release upload ${{ inputs.release_tag }} (Get-Item .\app\${{ matrix.dist }}\*.exe).FullName --clobber
           gh release upload ${{ inputs.release_tag }} (Get-Item .\app\${{ matrix.dist }}\*.sig).FullName --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # The download page lists every .exe as "Installer (.exe)", and the update server may pick one.
+      # A ZIP keeps the Arm64 installer away from x64 users.
+      - name: Windows Arm64 - Zip and upload
+        if: matrix.runner == 'windows-11-arm'
+        run: |
+          $installer = Get-Item .\app\${{ matrix.dist }}\*_arm64-setup.exe
+          Compress-Archive -LiteralPath $installer.FullName -DestinationPath "$($installer.BaseName).zip"
+          gh release upload ${{ inputs.release_tag }} "$($installer.BaseName).zip" --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       #endregion
