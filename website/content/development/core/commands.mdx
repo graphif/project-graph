@@ -1,0 +1,29 @@
+---
+title: 命令分派与快捷键解析
+description: 从输入事件追到命令参数、批处理、文档提交和界面回调。
+---
+
+## 命令与调用现场
+
+`internal/platform/commands.go` 定义 `Action{Command, Args}` 和 `Command`。前者保存稳定 ID 与字符串参数。后者包含显示信息、`Enabled`、`Validate`、`Run`、`Hold`、`Macro` 和事务标记。原始 `Condition` 用于检查，实际可用性由编译后的谓词决定。
+
+`View.InvocationFor` 读取场景对象，统计实体、关系、可连接和可移动对象数。能力集合是选区能力的并集，混合类型的 `prg:selection.type` 为空字符串。`Scope.Lookup` 沿 Parent 查找第一个值。可用字段与语法见[条件表达式](../../extensions/contributions/actions.mdx)。
+
+`View.Run` 检查视图是否关闭、编辑器和文档 ID 是否相同，更新后比较原选区和按 ID 排序的当前选区。只传一个无参动作且命令需要提示时，交给 `AskArguments` 收集输入。执行时再次校验参数，给处理器传递选区和参数的副本。
+
+## 原子性在哪里结束
+
+`Commands.Sequence` 先预检并展开宏。活动栈中出现重复命令、展开栈到达 32 层或超过 4096 个叶动作时返回错误。提供 batch 时，连续的事务动作共用一次 `Document.Apply`。普通动作会截断批次。例如事务 A、B，普通 C，事务 D 中，D 失败时 A、B 的提交已完成。
+
+事务处理器通过 `editor.From(in)` 取 `Target.Tx`。把选择新对象、进入文字编辑等副作用加入 `Target.After`。工作台在提交成功后先同步场景再执行回调。事务失败时这些回调不会运行。只读视图在进入批次时被拒绝。
+
+## 按键如何匹配
+
+1. `NewKeys` 把空白分隔的序列拆为多步，每步调用 `NormalizeKey`。`mod` 在 Darwin 映射到 meta，其余平台映射到 ctrl。`option`、`return`、`esc` 分别转换为 alt、enter、escape。
+2. 规范化序列写入前缀树。空序列、无法识别的物理键和多步持续绑定无效。同一终点、同优先级、同触发方式且未共享非空 Group 的绑定会记录冲突。
+3. `Press` 结合当前条件和命令可用性筛选候选。存在更长可用序列时暂存短命令，超时通过 `Expire` 完成。持续动作在释放按键时清理。排错时查看 `Pending`、`Next`、`Trace` 和 `Conflicts`。
+4. `KeybindingID` 将 `prg:editor.undo` 转为 `prg:key.editor.undo`。替代绑定可加具名后缀。旧设置中的位置编号迁移由 `builtin/presentation/legacy_ids.go` 处理。
+
+## 新增命令的检查点
+
+在 `builtin/objects` 实现图修改，窗口行为放在 `builtin/presentation`。给需要输入的动作声明 `Arguments` 和验证函数。让菜单、快捷键和面板引用同一个 ID。在无选区、错误类型、锁定和只读状态下分别验证条件。更新[命令表](../reference/commands.mdx)和[按键表](../../guide/reference/keys.mdx)。

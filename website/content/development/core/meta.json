@@ -1,0 +1,10 @@
+{
+  "title": "核心架构",
+  "description": "应用装配、对象模型、事务和命令",
+  "pages": [
+    "architecture",
+    "model",
+    "transactions",
+    "commands"
+  ]
+}

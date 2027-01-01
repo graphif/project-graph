@@ -1,3 +1,22 @@
 ---
-title: Project Graph
+title: Project Graph 文档
+description: Project Graph 是一款无限画布的节点图绘制工具。这里收录了原生桌面版使用手册、Go 应用实现与扩展 SDK v1。
 ---
+
+在无限画布上，你可以把还没想好归属的念头单独放在一旁，随时挪动位置。多个节点可以指向同一处，沿着箭头也可以绕回起点。
+
+在[首页](/)切换「雾岛手稿」「街区活力」或「我的画布」。双击空白处，或选择「＋ 节点」再点空白处，输入名称后点「添加」。按 Insert 可在视图中心创建节点。选择「连线」，依次点击起点和终点。按 Esc 取消当前操作。「撤销」可还原上一次添加、连线或移动。
+
+拖动空白处平移，拖动节点改变位置。先点画布再用滚轮缩放，也可以用加减按钮。按 Tab 聚焦画布或节点后可用方向键移动。「全图」找回移出视野的内容。各画布在切换时保留修改，刷新页面后复原。下载的是原始示例工程。详见[探索自由画布](./guide/index.mdx)。
+
+## 选择阅读入口
+
+| 想完成的事 | 从这里开始 | 可直接查阅 |
+| --- | --- | --- |
+| 画一张图并分享 | [用户手册](./guide/index.mdx) | [快捷键](./guide/reference/keys.mdx) · [工程恢复](./guide/files/save.mdx) |
+| 修改原生应用 | [开发者指南](./development/index.mdx) | [文档事务](./development/core/transactions.mdx) · [PRG 格式](./development/storage/prg.mdx) |
+| 添加对象或布局算法 | [扩展开发指南](./extensions/index.mdx) | [清单](./extensions/package/manifest.mdx) · [WASM 接口](./extensions/layout/abi.mdx) |
+
+## 打开已有工程
+
+本手册对应 Go 与 MyGo 实现的桌面版。查看旧工程副本的 ZIP 目录可辨认格式。原生版读取 `manifest.json` 和 `graph/nodes.json`。只有 `stage.msgpack` 的旧版工程需要用原版本打开，修改后缀无法转换数据。详见[文件诊断](./guide/files/save.mdx)。

@@ -1,0 +1,39 @@
+---
+title: 静态入口与动态菜单
+description: 把扩展命令插入菜单，控制顺序，在空选区和非空选区显示不同操作。
+---
+
+## 三种 ID
+
+`menuEntries` 定义入口，`menuProviders` 定义可按上下文筛选的项目集合，`menus` 用独立挂载 ID 指定位置。把以下数组加入[最小包](../package/manifest.mdx)的 contributes。已有同名数组时追加元素，保留原入口。
+
+```json
+{
+  "menuProviders": [{
+    "id": "review:context",
+    "items": [
+      {"id":"review:empty", "command":"review:create.card", "when":"prg:selection.count == 0"},
+      {"id":"review:selected", "command":"review:arrange", "when":"prg:selection.count > 0", "args":{"spacing":"120"}}
+    ]
+  }],
+  "menuEntries": [{"id":"review:actions", "dynamic":"review:context"}],
+  "menus": [{
+    "id":"review:popup", "menu":"prg:menu.context",
+    "entry":"review:actions", "after":"prg:context.create"
+  }]
+}
+```
+
+入口可填写 title、icon、when 和字符串映射 args。命令或动态提供者须已注册且归本包所有。command 与 dynamic 互斥，提供者内部的 items 不能嵌套 dynamic。先在空白处打开右键菜单，再选中一个对象打开，检查入口从创建换成排列。
+
+## 排序与覆盖
+
+- 常规菜单省略锚点时追加到末尾。before、after 只能填一项，引用入口 ID。不能指向自身，同一菜单中同一入口不能重复挂载。
+- 引用待挂载项时先推迟处理，整轮没有进展会报排序循环。找不到且不在待挂载集合的锚点按末尾处理。目标菜单名拼错可能使入口不可见，按[挂载点索引](../reference/menus.mdx)核对。
+- 用户已排好顺序时保留已有位置，已移除的项跳过。普通菜单拒绝 slot。饼盘用从 0 开始的空槽，默认布局越界或槽位被占用会失败。用户自定义占位优先。
+
+## 持久化结构
+
+工作台导出的文件顶层为 `version: 1` 和 `menus` 对象，最大 2 MiB。`items` 记录每个菜单的入口顺序，`baseline` 记录定制时的默认项，`removed` 标记明确移除的项，`entries` 与 `local` 分别保存共享和局部配置，`definitions` 保存菜单定义，`hidden` 保存隐藏状态。
+
+导入拒绝未知字段、尾随 JSON 和缺失 menus。校验会遍历隐藏分支并检测子菜单环。自定义入口在命令、子菜单、动态提供者、引用、分隔符中五选一。共享引用不能再次引用，分组布局可用 row 或 grid，列数范围为 0 至 10。扩展声明的入口只使用上述 command 或 dynamic 两种。

@@ -1,0 +1,9 @@
+{
+  "title": "声明式贡献",
+  "description": "对象、命令、按键、表单与菜单",
+  "pages": [
+    "objects",
+    "actions",
+    "menus"
+  ]
+}

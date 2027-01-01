@@ -1,0 +1,41 @@
+---
+title: 回归验证与排错
+description: 按修改的行为运行 Go 用例，检查真实窗口入口与文档构建结果。
+---
+
+## 选择测试范围
+
+在仓库根目录运行，`-run` 为 Go 测试名正则。需要检查全部依赖和平台装配时去掉过滤器并运行 `./...`。
+
+```sh
+go test -tags mygo_nowebview -count=1 ./acceptance -run 'Test(CoreBoundaries|TransitiveImports|Replacement|SessionChanges)'
+go test -tags mygo_nowebview -count=1 ./internal/graph ./builtin/documentio
+go test -tags mygo_nowebview -count=1 ./cmd/project-graph -run 'Test(ContributionIDs|NativeCommandPalette|KeyboardContextAndPalette|ShareWindows)'
+go test -tags mygo_nowebview -count=1 ./internal/extension ./cmd/project-graph
+```
+
+| 改动 | 先核对的用例 | 再检查的场景 |
+| --- | --- | --- |
+| 事务与附件 | TestObjectAndAttachmentShareHistory、TestTransaction | 一次撤销同时恢复节点和文件，引用无效时整批回滚 |
+| 增量与索引 | TestDependenciesAndJournal、TestSpatialUpdates、TestPipeline | 连续编辑超过 64 次后让旧视图重新同步 |
+| 格式 | TestRoundTrip、TestSaveAndRecovery | 额外 JSON 字段、未知附件、对象顺序和来源时间 |
+| 设置 | TestSettingsTabsPreserveInput、TestKeyEditorChangesOnlySelectedBinding | 切页保留输入，同命令第二个绑定可独立修改 |
+| 菜单 | TestCommandDragToNestedMenu、TestCreatePieFromSettings | 嵌套菜单、持有按键、隐藏项和自定义触发键 |
+| 扩展 | TestExtensionWindowLifetime、TestPositionBatch | 双窗口停用、重新注册、错误坐标整批拒绝 |
+
+## 定位注册与执行差异
+
+打开「调试窗口 · Contributions」，按 ID 核对命令、绑定与菜单入口。检查绑定 when、命令 Enabled、参数验证、目标 View 的可写状态。复现条件时记录当前工具、文字编辑状态、选区类型和数量。若动作返回成功但图没变化，检查是否跳过锁定对象、产生相同值或只修改了预览。
+
+## 同步站点
+
+功能改动须在同一变更中更新 `website/content`。用户步骤要对应界面实际标题，注册项变化要核对命令、类型、绑定和菜单表，协议变化要验证示例。新增页面加入父级 `meta.json` 的 pages。各独立入口设置 root、title 和 description。站内链接使用相对 MDX 文件路径。
+
+在 `website` 目录执行以下命令。已安装依赖时可直接构建。
+
+```sh
+bun install --frozen-lockfile
+bun run build
+```
+
+检查 `/docs`、三个根目录的首篇、跨目录链接和示例代码块。站点根据 Git 历史显示最后修改时间，未提交页面可能暂时没有日期。

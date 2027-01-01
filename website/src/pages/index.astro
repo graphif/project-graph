@@ -1,24 +1,239 @@
 ---
-import HomeLayout from "@fumapress/astro/components/HomeLayout.astro";
-import { getPressContext } from "@fumapress/astro/runtime";
+import { Image } from 'astro:assets';
+import { getPressContext } from '@fumapress/astro/runtime';
+import island from '../assets/island.png';
+import square from '../assets/square.png';
+import { boards } from '../examples';
+import split from '../assets/split.png';
+import search from '../assets/search.png';
+import '../home.css';
+
+const { withBase } = getPressContext();
+const description = '无限画布的节点图绘制工具';
+const guides = [
+  { title: '文字、图片和附件', path: 'guide/editing/nodes', text: '把灯塔的照片放在手稿旁，给守塔人附上一段录音。图片、SVG、音频和视频都能随工程一起带走。' },
+  { title: '跨图引用', path: 'guide/editing/nodes', text: '在节点里引用另一份工程，或指向画布上的特定节点。选中引用，按 Ctrl + E 就能跳到目标。' },
+  { title: '手绘标记', path: 'guide/editing/canvas', text: '讨论时按 B 切换画笔，圈出有疑问的线索。依次按三次 V 回到选择模式，继续移动节点。' },
+  { title: '快捷键与饼盘', path: 'guide/reference/settings', text: '把常用操作放进鼠标旁的快捷菜单，或为命令录入连续按键。双击、右拖的创建规则也可以单独调整。' },
+  { title: '远程工程', path: 'guide/files/remote', text: '通过 SFTP、WebDAV 或 FTP 浏览服务器目录。外出前将工程保存到本地，也可以给远程连接设置只读权限。' },
+  { title: '扩展与自定义布局', path: 'extensions', text: '用扩展添加节点类型、命令和面板。想按自己的规则排图，可以用 WebAssembly 编写布局算法。' },
+];
+const examples = [
+  {
+    name: 'Mermaid',
+    body: [
+      '```mermaid', 'graph TD',
+      '    n1["灯塔"]', '    n2["倒流的潮汐"]', '    n3["钟楼"]', '',
+      '    n1 -->|"引发"| n2', '    n2 -->|"拨慢"| n3', '    n3 -->|"报时"| n1', '```',
+    ].join('\n'),
+    hint: '执行「复制网状结构为 Mermaid」，粘贴到支持 Mermaid 的文档里。箭头和连线文字会一起保留。',
+  },
+  {
+    name: '纯文本',
+    body: [
+      '灯塔', '倒流的潮汐', '钟楼', '',
+      '灯塔 -引发--> 倒流的潮汐', '倒流的潮汐 -拨慢--> 钟楼', '钟楼 -报时--> 灯塔',
+    ].join('\n'),
+    hint: '执行「复制网状结构为纯文本」，先列出选中的节点，再逐条写出它们之间的关系。',
+  },
+];
 ---
 
-<HomeLayout title="Project Graph">
-  <section class="canvas flex flex-1 flex-col items-center justify-center gap-8 px-5 py-24 text-center">
-    <h1 class="text-5xl font-semibold tracking-tighter sm:text-7xl lg:text-8xl">Project Graph</h1>
-    <a
-      href={getPressContext().withBase("/docs")}
-      class="inline-flex items-center gap-3 rounded-full bg-fd-primary px-6 py-3 font-medium text-fd-primary-foreground hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-4"
-    >
-      查看文档 <span aria-hidden="true">→</span>
-    </a>
-  </section>
-</HomeLayout>
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#0b0c0d" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22%23d0fc66%22%20viewBox%3D%220%200%2034%2034%22%20aria-hidden%3D%22true%22%3E%3Cpath%20d%3D%22M6%2024%2015%207%2027%2014%2018%2027Z%22%20fill%3D%22none%22%20stroke%3D%22%23d0fc66%22%20stroke-width%3D%222.4%22%20%2F%3E%3Ccircle%20cx%3D%226%22%20cy%3D%2224%22%20r%3D%224.5%22%2F%3E%3Ccircle%20cx%3D%2215%22%20cy%3D%227%22%20r%3D%225%22%2F%3E%3Ccircle%20cx%3D%2227%22%20cy%3D%2214%22%20r%3D%225.5%22%2F%3E%3Ccircle%20cx%3D%2218%22%20cy%3D%2227%22%20r%3D%223.5%22%2F%3E%3C%2Fsvg%3E" />
+    <title>Project Graph · {description}</title>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href={withBase('/')} lang="en">
+        <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+          <path d="M6 24 15 7 27 14 18 27Z" fill="none" stroke="currentColor" stroke-width="2.4" />
+          <circle cx="6" cy="24" r="4.5"/><circle cx="15" cy="7" r="5"/>
+          <circle cx="27" cy="14" r="5.5"/><circle cx="18" cy="27" r="3.5"/>
+        </svg>
+        Project Graph
+      </a>
+      <nav aria-label="主导航">
+        <a href="#features">功能</a>
+        <a href={withBase('/docs')}>文档</a>
+        <a class="wide" href={withBase('/docs/guide/reference/keys')}>快捷键</a>
+        <a class="wide" href={withBase('/docs/extensions')}>扩展开发</a>
+        <a class="github" href="https://github.com/graphif/project-graph" aria-label="GitHub 仓库">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 .7A11.6 11.6 0 0 0 8.33 23.3c.58.1.79-.25.79-.56v-2.17c-3.23.7-3.91-1.37-3.91-1.37-.52-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.7.08-.7 1.16.08 1.78 1.2 1.78 1.2 1.04 1.77 2.72 1.26 3.38.96.11-.75.41-1.26.74-1.55-2.58-.29-5.29-1.29-5.29-5.73 0-1.27.45-2.3 1.2-3.11-.12-.3-.52-1.48.12-3.08 0 0 .98-.31 3.2 1.19a11.2 11.2 0 0 1 5.82 0c2.22-1.5 3.19-1.19 3.19-1.19.64 1.6.24 2.78.12 3.08.75.81 1.2 1.84 1.2 3.11 0 4.45-2.71 5.43-5.3 5.72.42.36.79 1.07.79 2.16v3.18c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z" />
+          </svg>
+          <span class="wide" lang="en">GitHub</span>
+        </a>
+      </nav>
+    </header>
+    <main>
+      <section class="hero" aria-labelledby="product">
+        <div class="intro">
+          <h1 id="product" aria-label={description}>无限画布<span>节点图绘制工具</span></h1>
+          <p class="summary">在任何地方写下想法，自由摆放，随手连线。<br />一条线索可以牵出几个人物，绕一圈又回到原点。还没想好放在哪儿的，就先留在一旁。</p>
+          <div class="actions">
+            <button class="primary" data-create>从空白画布开始</button>
+            <a href="#features">查看示例工程</a>
+          </div>
+        </div>
+        <div class="playground">
+          <div class="toolbar">
+            <div class="switch" role="group" aria-label="切换画布">
+              {boards.map(({title}, i) => <button data-board aria-pressed={i === 0 ? 'true' : 'false'}>{title}</button>)}
+            </div>
+            <button data-pause hidden>暂停粒子</button>
+          </div>
+          <div class="graph" role="group" tabindex="0" aria-label="自由绘图画布，方向键平移，按 Insert 创建节点" aria-describedby="move-hint">
+            <canvas aria-hidden="true"></canvas>
+            <canvas class="lines" aria-hidden="true"></canvas>
+            <span class="empty" hidden>点一下任意位置，写下第一个想法</span>
+          </div>
+          <form hidden aria-label="创建节点">
+            <label class="sr-only" for="idea">节点名称</label>
+            <input id="idea" placeholder="写下一个想法" maxlength="30" required pattern=".*\S.*" autocomplete="off" />
+            <button type="submit">添加</button>
+            <button type="button" data-cancel>取消</button>
+          </form>
+          <div class="toolbar">
+            <div class="switch" role="group" aria-label="绘图工具">
+              <button data-add aria-pressed="false">＋ 节点</button>
+              <button data-connect aria-pressed="false">连线</button>
+              <button data-undo disabled>撤销</button>
+            </div>
+            <div class="switch" role="group" aria-label="画布视角">
+              <button data-out aria-label="缩小画布">−</button>
+              <span data-zoom>100%</span>
+              <button data-in aria-label="放大画布">+</button>
+              <button data-fit>全图</button>
+            </div>
+          </div>
+          <p id="move-hint" role="status"></p>
+          <span class="sr-only" role="status" data-status></span>
+        </div>
+      </section>
 
-<style>
-  .canvas {
-    background-image: radial-gradient(var(--color-fd-border) 1px, transparent 1px);
-    background-size: 24px 24px;
-    background-position: center;
-  }
-</style>
+      <section class="overview" id="features">
+        <div class="lead">
+          <h2>先写下结局，<br />再找散落的线索。</h2>
+          <div>
+            <p>船长失踪了，航海日志里记着倒流的潮汐。把人物放在左边，岛上的建筑散在右边。至于「密钥藏在哪？」这句疑问，先单独搁在角落里。</p>
+            <p>双击桌面版画布的任意空白处，新建一条线索。从一个节点按住右键拖到另一个节点，就能把两条线索连起来。拖动「灯塔」，四条线会跟着它走。</p>
+          </div>
+        </div>
+        <figure>
+          <Image src={island} widths={[640, 960, 1440, 1920, 2560]} sizes="(max-width: 1440px) 90vw, 1280px"
+            priority quality={96} alt="雾岛手稿的深色画布上，灯塔、倒流的潮汐和钟楼构成一个有向环，两则独立笔记留在角落" />
+          <figcaption><span>雾岛手稿 · 桌面版截图</span><a href={withBase('/island.prg')} download>下载 island.prg</a></figcaption>
+        </figure>
+      </section>
+
+      <section class="overview">
+        <div class="lead">
+          <h2>同一片街区，<br />几股力量在拉扯。</h2>
+          <div>
+            <p>夜市带来客流，小店赚了钱，吸引更多摊位。顺着「夜间客流」的另一条出线看，人多也会增加噪声。居民投诉之后，街区可能会缩短营业时间。</p>
+            <p>把「隔音改造」放在两组关系之间，连上「小店收入」和「夜间噪声」。给连线写上「投入」和「降低」，就能看出一笔钱会怎样影响另一条回路。</p>
+          </div>
+        </div>
+        <figure>
+          <Image src={square} widths={[640, 960, 1440, 1920, 2560]} sizes="(max-width: 1440px) 90vw, 1280px"
+            loading="lazy" quality={96} alt="街区活力拓扑图，客流和噪声各自形成反馈回路，隔音改造、街头演出和公共空间把两边连在一起" />
+          <figcaption><span>街区活力 · 桌面版截图</span><a href={withBase('/square.prg')} download>下载 square.prg</a></figcaption>
+        </figure>
+      </section>
+
+      <section class="chapter">
+        <div class="copy">
+          <a href={withBase('/docs/guide/editing/canvas')}>平移、缩放与分屏</a>
+          <h2>一边看全局，一边改细节。</h2>
+          <p>画到屏幕边缘，按住空格用左键拖出一片空白，继续写下一幕。滚轮缩放视角，选中几个节点按 <kbd>F</kbd> 聚焦。清空选区再按一次，就能看到整张图。</p>
+          <p>执行「切换分屏」，左边看全岛，右边推敲钟楼和潮汐的关系。两边各自保留缩放比例和选区，编辑的是同一份工程。</p>
+        </div>
+        <Image src={split} widths={[640, 960, 1440, 1920]} sizes="(max-width: 800px) 90vw, 52vw" loading="lazy" quality={96}
+          alt="同一张拓扑图的两个视图，左边显示整张手稿，右边聚焦灯塔、钟楼和潮汐" />
+      </section>
+
+      <section class="chapter reverse">
+        <div class="copy">
+          <a href={withBase('/docs/guide/editing/canvas')}>查找与定位</a>
+          <h2>只记得一个「船」字？</h2>
+          <p>按 <kbd>Ctrl</kbd> + <kbd>F</kbd> 搜索「船」，从旧船坞、失踪的船长和搁浅的船中选一个，视图就会移到对应的位置。</p>
+          <p>记得标签或位置也能找。按 <kbd>Ctrl</kbd> + <kbd>P</kbd>，输入 <kbd>#</kbd> 搜索标签，输入 <kbd>: 0,0</kbd> 回到画布原点。另一份工程中的节点也可以通过引用直接打开。</p>
+        </div>
+        <Image src={search} widths={[640, 960, 1440, 1920]} sizes="(max-width: 800px) 90vw, 52vw" loading="lazy" quality={96}
+          alt="快速访问搜索「船」，列出雾岛手稿中的三个匹配节点" />
+      </section>
+
+      <section class="chapter">
+        <div class="copy">
+          <a href={withBase('/docs/guide/files/share')}>复制网状结构</a>
+          <h2>把一个环带进文档。</h2>
+          <p>选中灯塔、倒流的潮汐和钟楼，复制网状结构。三个节点之间的连线都会保留，通往选区外的关系会被略过。</p>
+          <p>需要保留节点坐标、配色和附件时，分享 <a href={withBase('/docs/guide/files/save')}>.prg 工程</a>，接手的人可以继续添加线索。</p>
+        </div>
+        <div class="export-demo">
+          <div class="switch" role="group" aria-label="示例格式">
+            {examples.map(({ name }, i) => <button aria-pressed={i === 0 ? 'true' : 'false'}>{name}</button>)}
+          </div>
+          {examples.map(({ name, body, hint }, i) => (
+            <div class="output" hidden={i !== 0}>
+              <pre tabindex="0" aria-label={name + ' 示例'}><code>{body}</code></pre>
+              <p>{hint}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section class="tools">
+        <h2>在拓扑图上补充细节</h2>
+        <div class="features">
+          {guides.map(({ title, path, text }) => (
+            <a href={withBase('/docs/' + path)}>
+              <h3>{title} <span aria-hidden="true">↗</span></h3>
+              <p>{text}</p>
+            </a>
+          ))}
+        </div>
+      </section>
+      <section class="start">
+        <div><h2>那把密钥藏在哪儿？</h2><p>按 Ctrl + O 在桌面版打开雾岛手稿，给这个故事补上你的结局。</p></div>
+        <div class="actions">
+          <a class="primary" href={withBase('/island.prg')} download>下载雾岛手稿</a>
+          <a href={withBase('/docs/guide/editing/relations')}>了解连线与分组</a>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <a href={withBase('/docs/guide')}>用户手册</a>
+      <a href={withBase('/docs/development')}>开发者指南</a>
+      <a href={withBase('/docs/extensions')}>扩展开发</a>
+      <a href={withBase('/docs/guide/reference/keys')}>快捷键</a>
+    </footer>
+  </body>
+</html>
+
+<script>
+  import { animate } from 'motion';
+  import { startGraph } from '../graph';
+
+  startGraph();
+
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const formats = document.querySelectorAll<HTMLButtonElement>('.export-demo button');
+  const outputs = document.querySelectorAll<HTMLElement>('.output');
+  formats.forEach((button, index) => {
+    button.addEventListener('click', () => {
+      formats.forEach((item, i) => {
+        item.setAttribute('aria-pressed', String(i === index));
+        outputs[i].hidden = i !== index;
+      });
+      if (!reduced.matches) animate(outputs[index], { opacity: [.4, 1], y: [6, 0] }, { duration: .25 });
+    });
+  });
+</script>

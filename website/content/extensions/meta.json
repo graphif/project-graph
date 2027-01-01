@@ -1,0 +1,12 @@
+{
+  "title": "扩展开发指南",
+  "description": "SDK v1 清单、原生界面与 WASM 布局",
+  "root": true,
+  "pages": [
+    "index",
+    "package",
+    "contributions",
+    "layout",
+    "reference"
+  ]
+}

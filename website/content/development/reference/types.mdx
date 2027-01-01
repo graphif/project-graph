@@ -1,0 +1,170 @@
+---
+title: 对象类型与预设表
+description: 核对 20 个内置类型的继承结果和 15 个创建预设。
+---
+
+## 创建预设
+
+预设 ID 用于选择创建方式。对象持久化时写入类型 ID。附件预设把工程内路径写到指定属性中。
+
+| 名称 | 预设 | 类型 | 行为 |
+| --- | --- | --- | --- |
+| 文本节点 | `prg:create.text` | `prg:node.text` | 创建后编辑 |
+| 连接点 | `prg:create.point` | `prg:node.point` | 直接创建 |
+| 分组 | `prg:create.section` | `prg:section` | 创建后编辑 |
+| 普通连线 | `prg:create.line` | `prg:edge.line` | 关系 |
+| 圆弧连线 | `prg:create.arc` | `prg:edge.arc` | 关系 |
+| 样条连线 | `prg:create.spline` | `prg:edge.catmull-rom` | 关系 |
+| 多目标无向边 | `prg:create.multi-target` | `prg:edge.multi-target` | 关系 |
+| 同步关系 | `prg:create.sync` | `prg:edge.sync` | 关系 |
+| 图片 | `prg:create.image` | `prg:node.image` | 附件字段 `asset` |
+| 媒体 | `prg:create.media` | `prg:node.media` | 附件字段 `asset` |
+| SVG | `prg:create.svg` | `prg:node.svg` | 附件字段 `asset` |
+| 网址 | `prg:create.url` | `prg:node.url` | 创建后编辑 |
+| LaTeX | `prg:create.latex` | `prg:node.latex` | 创建后编辑 |
+| 引用块 | `prg:create.reference` | `prg:node.reference` | 创建后编辑 |
+| 扩展实体 | `prg:create.extension` | `prg:node.extension` | 创建后编辑 |
+
+## 已解析的类型
+
+下列数据来自 `Types.Resolve`，包含继承字段。版本均为 1。能力以静态启用项为准，实际操作还会调用 `Types.Can`。未列出的属性可能由行为代码读取。
+
+### prg:association
+
+- 父类型 `prg:object`，渲染器 `prg:render.edge`，主文字字段 `text`
+- 初始属性 `{"arrow":"end","route":"curve"}`
+- 启用能力 `prg:cuttable`、`prg:editable`、`prg:exportable`、`prg:lockable`、`prg:selectable`、`prg:styleable`
+- 属性约束 `alpha: number`、`arrow: string`、`arrowType: string`、`color: string`、`controls: array`、`details: string`、`endpoint: string`、`lineType: string`、`locked: boolean`、`offset: number`、`route: string`、`sourcePort: string`、`strokeWidth: number`、`tags: array`、`targetPort: string`、`tension: number`、`text: string`、`textPosition: number`
+
+### prg:drawing.pen
+
+- 父类型 `prg:entity`，渲染器 `prg:render.node`，主文字字段 —
+- 初始属性 `{}`
+- 启用能力 `prg:containable`、`prg:cuttable`、`prg:exportable`、`prg:lockable`、`prg:movable`、`prg:resizable`、`prg:selectable`、`prg:styleable`
+- 属性约束 `color: string`、`details: string`、`locked: boolean`、`points: array`、`strokeWidth: number`、`tags: array`
+
+### prg:edge.arc
+
+- 父类型 `prg:association`，渲染器 `prg:render.edge`，主文字字段 `text`
+- 初始属性 `{"arrow":"end","route":"arc"}`
+- 启用能力 `prg:cuttable`、`prg:editable`、`prg:exportable`、`prg:line-style`、`prg:lockable`、`prg:reconnectable`、`prg:selectable`、`prg:styleable`
+- 属性约束 `alpha: number`、`arrow: string`、`arrowType: string`、`color: string`、`controls: array`、`details: string`、`endpoint: string`、`lineType: string`、`locked: boolean`、`offset: number`、`route: string`、`sourcePort: string`、`strokeWidth: number`、`tags: array`、`targetPort: string`、`tension: number`、`text: string`、`textPosition: number`
+
+### prg:edge.catmull-rom
+
+- 父类型 `prg:association`，渲染器 `prg:render.edge`，主文字字段 `text`
+- 初始属性 `{"arrow":"end","route":"spline"}`
+- 启用能力 `prg:cuttable`、`prg:editable`、`prg:exportable`、`prg:lockable`、`prg:reconnectable`、`prg:selectable`、`prg:styleable`
+- 属性约束 `alpha: number`、`arrow: string`、`arrowType: string`、`color: string`、`controls: array`、`details: string`、`endpoint: string`、`lineType: string`、`locked: boolean`、`offset: number`、`route: string`、`sourcePort: string`、`strokeWidth: number`、`tags: array`、`targetPort: string`、`tension: number`、`text: string`、`textPosition: number`
+
+### prg:edge.line
+
+- 父类型 `prg:association`，渲染器 `prg:render.edge`，主文字字段 `text`
+- 初始属性 `{"arrow":"end","route":"curve"}`
+- 启用能力 `prg:adjustable-ends`、`prg:cuttable`、`prg:editable`、`prg:exportable`、`prg:line-style`、`prg:lockable`、`prg:reconnectable`、`prg:selectable`、`prg:styleable`
+- 属性约束 `alpha: number`、`arrow: string`、`arrowType: string`、`color: string`、`controls: array`、`details: string`、`endpoint: string`、`lineType: string`、`locked: boolean`、`offset: number`、`route: string`、`sourcePort: string`、`strokeWidth: number`、`tags: array`、`targetPort: string`、`tension: number`、`text: string`、`textPosition: number`
+
+### prg:edge.multi-target
+
+- 父类型 `prg:association`，渲染器 `prg:render.edge`，主文字字段 `text`
+- 初始属性 `{"arrow":"none","route":"line"}`
+- 启用能力 `prg:cuttable`、`prg:editable`、`prg:exportable`、`prg:line-style`、`prg:lockable`、`prg:selectable`、`prg:styleable`
+- 属性约束 `alpha: number`、`arrow: string`、`arrowType: string`、`color: string`、`controls: array`、`details: string`、`endpoint: string`、`lineType: string`、`locked: boolean`、`offset: number`、`route: string`、`sourcePort: string`、`strokeWidth: number`、`tags: array`、`targetPort: string`、`tension: number`、`text: string`、`textPosition: number`
+
+### prg:edge.sync
+
+- 父类型 `prg:association`，渲染器 `prg:render.edge`，主文字字段 `text`
+- 初始属性 `{"arrow":"none","route":"line"}`
+- 启用能力 `prg:editable`、`prg:exportable`、`prg:lockable`、`prg:selectable`、`prg:styleable`
+- 属性约束 `alpha: number`、`arrow: string`、`arrowType: string`、`color: string`、`controls: array`、`details: string`、`endpoint: string`、`lineType: string`、`locked: boolean`、`offset: number`、`route: string`、`sourcePort: string`、`strokeWidth: number`、`tags: array`、`targetPort: string`、`tension: number`、`text: string`、`textPosition: number`
+
+### prg:entity
+
+- 父类型 `prg:object`，渲染器 —，主文字字段 —
+- 初始属性 `{}`
+- 启用能力 `prg:containable`、`prg:cuttable`、`prg:exportable`、`prg:lockable`、`prg:movable`、`prg:resizable`、`prg:selectable`、`prg:styleable`
+- 属性约束 `color: string`、`details: string`、`locked: boolean`、`tags: array`
+
+### prg:node
+
+- 父类型 `prg:entity`，渲染器 `prg:render.node`，主文字字段 `text`
+- 初始属性 `{}`
+- 启用能力 `prg:connectable`、`prg:containable`、`prg:cuttable`、`prg:editable`、`prg:exportable`、`prg:lockable`、`prg:movable`、`prg:resizable`、`prg:selectable`、`prg:styleable`
+- 属性约束 `borderStyle: string`、`color: string`、`details: string`、`locked: boolean`、`stroke: string`、`tags: array`、`text: string`
+
+### prg:node.extension
+
+- 父类型 `prg:node`，渲染器 `prg:render.node`，主文字字段 `text`
+- 初始属性 `{"text":"扩展实体"}`
+- 启用能力 `prg:connectable`、`prg:containable`、`prg:cuttable`、`prg:editable`、`prg:exportable`、`prg:lockable`、`prg:movable`、`prg:resizable`、`prg:selectable`、`prg:styleable`
+- 属性约束 `borderStyle: string`、`color: string`、`details: string`、`locked: boolean`、`stroke: string`、`tags: array`、`text: string`
+
+### prg:node.image
+
+- 父类型 `prg:node`，渲染器 `prg:render.node`，主文字字段 `text`
+- 初始属性 `{"text":"图片"}`
+- 启用能力 `prg:connectable`、`prg:containable`、`prg:cuttable`、`prg:editable`、`prg:exportable`、`prg:lockable`、`prg:movable`、`prg:openable`、`prg:resizable`、`prg:selectable`、`prg:styleable`
+- 属性约束 `asset: string`、`borderStyle: string`、`color: string`、`details: string`、`locked: boolean`、`stroke: string`、`tags: array`、`text: string`
+
+### prg:node.latex
+
+- 父类型 `prg:node`，渲染器 `prg:render.node`，主文字字段 `formula`
+- 初始属性 `{"text":"LaTeX"}`
+- 启用能力 `prg:connectable`、`prg:containable`、`prg:cuttable`、`prg:editable`、`prg:exportable`、`prg:lockable`、`prg:movable`、`prg:resizable`、`prg:selectable`、`prg:styleable`
+- 属性约束 `borderStyle: string`、`color: string`、`details: string`、`formula: string`、`locked: boolean`、`stroke: string`、`tags: array`、`text: string`
+
+### prg:node.media
+
+- 父类型 `prg:node`，渲染器 `prg:render.node`，主文字字段 `text`
+- 初始属性 `{"text":"媒体"}`
+- 启用能力 `prg:connectable`、`prg:containable`、`prg:cuttable`、`prg:editable`、`prg:exportable`、`prg:lockable`、`prg:movable`、`prg:openable`、`prg:resizable`、`prg:selectable`、`prg:styleable`
+- 属性约束 `asset: string`、`borderStyle: string`、`color: string`、`details: string`、`locked: boolean`、`stroke: string`、`tags: array`、`text: string`
+
+### prg:node.point
+
+- 父类型 `prg:node`，渲染器 `prg:render.node`，主文字字段 `text`
+- 初始属性 `{}`
+- 启用能力 `prg:connectable`、`prg:containable`、`prg:cuttable`、`prg:exportable`、`prg:lockable`、`prg:movable`、`prg:selectable`、`prg:styleable`
+- 属性约束 `borderStyle: string`、`color: string`、`details: string`、`locked: boolean`、`stroke: string`、`tags: array`、`text: string`
+
+### prg:node.reference
+
+- 父类型 `prg:node`，渲染器 `prg:render.node`，主文字字段 `reference`
+- 初始属性 `{"text":"引用块"}`
+- 启用能力 `prg:connectable`、`prg:containable`、`prg:cuttable`、`prg:editable`、`prg:exportable`、`prg:lockable`、`prg:movable`、`prg:openable`、`prg:resizable`、`prg:selectable`、`prg:styleable`
+- 属性约束 `borderStyle: string`、`color: string`、`details: string`、`locked: boolean`、`reference: string`、`stroke: string`、`tags: array`、`text: string`
+
+### prg:node.svg
+
+- 父类型 `prg:node`，渲染器 `prg:render.node`，主文字字段 `text`
+- 初始属性 `{"text":"SVG"}`
+- 启用能力 `prg:connectable`、`prg:containable`、`prg:cuttable`、`prg:editable`、`prg:exportable`、`prg:lockable`、`prg:movable`、`prg:openable`、`prg:resizable`、`prg:selectable`、`prg:styleable`
+- 属性约束 `asset: string`、`borderStyle: string`、`color: string`、`details: string`、`locked: boolean`、`stroke: string`、`tags: array`、`text: string`
+
+### prg:node.text
+
+- 父类型 `prg:node`，渲染器 `prg:render.node`，主文字字段 `text`
+- 初始属性 `{"fontSize":32}`
+- 启用能力 `prg:connectable`、`prg:containable`、`prg:cuttable`、`prg:editable`、`prg:exportable`、`prg:lockable`、`prg:movable`、`prg:resizable`、`prg:selectable`、`prg:styleable`、`prg:width-mode`
+- 属性约束 `borderStyle: string`、`color: string`、`details: string`、`fontFamily: string`、`fontSize: number`、`fontWeight: number`、`locked: boolean`、`stroke: string`、`tags: array`、`text: string`、`width: number`
+
+### prg:node.url
+
+- 父类型 `prg:node`，渲染器 `prg:render.node`，主文字字段 `url`
+- 初始属性 `{"text":"网址"}`
+- 启用能力 `prg:connectable`、`prg:containable`、`prg:cuttable`、`prg:editable`、`prg:exportable`、`prg:lockable`、`prg:movable`、`prg:openable`、`prg:resizable`、`prg:selectable`、`prg:styleable`
+- 属性约束 `borderStyle: string`、`color: string`、`details: string`、`locked: boolean`、`stroke: string`、`tags: array`、`text: string`、`url: string`
+
+### prg:object
+
+- 父类型 —，渲染器 —，主文字字段 —
+- 初始属性 `{}`
+- 启用能力 `prg:cuttable`、`prg:exportable`、`prg:lockable`、`prg:selectable`、`prg:styleable`
+- 属性约束 `color: string`、`details: string`、`locked: boolean`、`tags: array`
+
+### prg:section
+
+- 父类型 `prg:node`，渲染器 `prg:render.node`，主文字字段 `text`
+- 初始属性 `{"text":"分组"}`
+- 启用能力 `prg:collapsible`、`prg:connectable`、`prg:containable`、`prg:container`、`prg:cuttable`、`prg:editable`、`prg:exportable`、`prg:lockable`、`prg:movable`、`prg:resizable`、`prg:selectable`、`prg:styleable`、`prg:summarizable`
+- 属性约束 `borderStyle: string`、`color: string`、`details: string`、`locked: boolean`、`stroke: string`、`tags: array`、`text: string`

@@ -1,0 +1,47 @@
+---
+title: WASM 调用约定
+description: 处理内存偏移、字节长度、返回值打包和运行时资源限制。
+---
+
+## 导出接口
+
+`entry` 指向自包含模块。宿主使用 wazero 解释器，查找名为 `memory` 的线性内存和 `commands[].export` 指定的函数。最小包使用 `layout`，函数类型为 `(i32, i32) -> i64`。宿主没有为模块提供文件系统、WASI 或 JavaScript 导入。
+
+下面的 WAT 等价于示例的固定策略。保存为 `layout.wat`，若已安装 WABT，运行 `wat2wasm layout.wat -o layout.wasm`，将清单 entry 改为 `layout.wasm`。
+
+```wat
+(module
+  (memory (export "memory") 1)
+  (data (i32.const 0)
+    "{\"type\":\"prg:layout.tree\",\"version\":1,\"payload\":{\"spacing\":80}}")
+  (func (export "layout") (param $ptr i32) (param $length i32) (result i64)
+    i64.const 63))
+```
+
+输出 JSON 位于地址 0，正好占 63 个 UTF-8 字节。修改常量文本后重新计算字节数，特别是含中文时。返回值不包含结尾 NUL。
+
+## 一次调用的内存布局
+
+1. `Runtime.Layout` 将输入序列化后装入版本 1 的消息。`Invoke` 获取实例锁，检查停用状态、模块与请求大小，开始 500 毫秒超时计时。
+2. 首次调用或原模块已关闭时实例化。输入固定从偏移 65536 开始写，内存不足时向上取整到 64 KiB 页并 Grow。模块只声明一页且最大页数也为一时，非空输入会失败。
+3. 调用 `layout(65536, 输入字节数)`。自定义算法应给输入预留区域，避免静态数据或堆与输入覆盖。输入处理完可以复用该区域输出，确保返回前字节仍有效。
+4. 唯一返回值的高 32 位是输出指针，低 32 位是输出字节数。宿主先检查长度，再检查范围并复制结果。随后解析[响应消息](./protocol.mdx)。
+
+```c
+#include <stdint.h>
+
+uint64_t pack_result(uint32_t address, uint32_t size) {
+    return ((uint64_t)address << 32) | (uint64_t)size;
+}
+```
+
+## 执行预算
+
+| 资源 | 上限 | 超限时机 |
+| --- | --- | --- |
+| 模块 | 8 MiB | hex 解码后检查，调用前再检查 |
+| 线性内存 | 256 页，即 16 MiB | 实例化或增长时 |
+| 请求、响应 | 各 4 MiB | 输入包含整个消息外壳，输出按返回长度检查 |
+| 单次调用 | 500 毫秒 | 包括需要时的实例化，外部上下文也可提前取消 |
+
+同一 Runtime 内调用串行，成功后实例可复用。超时上下文会触发模块关闭，后续调用可重新实例化。扩展停用时 Runtime 释放引擎和模块代码。需要可复现结果的算法应从每条请求取得所需状态。

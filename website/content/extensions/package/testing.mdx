@@ -1,0 +1,39 @@
+---
+title: 加载、停用与验证
+description: 区分清单读取、窗口注册、首次实例化和写回阶段的错误。
+---
+
+## 验证顺序
+
+1. 用[最小包](./manifest.mdx)加载扩展，打开「调试窗口 · Contributions」，检查 `review:create.card` 和 `review:arrange`。空选区时创建应可用，排列要求已有选区。
+2. 新建两个卡片并从第一个连向第二个。执行排列，观察两个坐标，再撤销一次。点面板「应用布局」验证方向和间距。添加面板的方法见[表单示例](../contributions/actions.mdx)。
+3. 新开窗口检查同一类型与窗口独立命令。保存工程，停用扩展，确认命令和面板消失。重新启用相同类型版本后，检查文字、属性、引用与移动能力。
+4. 修改清单后先停用，再从目录加载。更改对象结构时核对既有工程。SDK v1 清单没有注册 Go 迁移函数的字段；直接提高类型版本会让旧记录在加载时要求对应迁移。
+
+## 生命周期
+
+`Manager.Install` 至少需要一个已接入窗口。先读取包并注册共享类型，再逐窗口 attach。每个 Host 建立独立运行时，按预设、渲染器、LOD、命令、按键、面板和菜单顺序装配。任一步失败都会释放本次已安装的贡献。新窗口 Attach 使用同一 Types 实例并补装已启用扩展。
+
+停用时先释放各窗口资源，再移除共享类型。工作台取消菜单和交互，清理流水线，重新应用设置并重绘。最后一个窗口脱离时管理器停用全部包。旧对象可保留未知字段和引用，恢复编辑需要可解析的类型与匹配版本。
+
+## 按错误信息查找原因
+
+| 提示 | 核对位置 |
+| --- | --- |
+| 扩展清单、版本或命名空间无效 | engine 精确值、包 ID、version 和 entry 相对路径 |
+| 无效 WebAssembly 模块 | hex 解码结果、魔数、长度。加载成功后仍要实际执行一次 |
+| 预设类型缺失 | type 引用的对象是否已注册，父类型是否存在 |
+| 布局命令缺少 graph.layout 声明 | permissions 数组及命令所属包 |
+| 面板字段无效 | 字段 ID、类型、下拉选项和初始值 |
+| 扩展缺少 layout 或 memory | 模块导出名与清单 export 一致，线性内存以 memory 导出 |
+| 扩展返回范围无效 | 检查高低 32 位顺序、输出地址和 UTF-8 字节数 |
+| 布局结果包含无效对象 | 返回的 ID 是否全部存在于请求 nodes 中 |
+
+## 自动化验证
+
+```sh
+go test -tags mygo_nowebview -count=1 ./internal/extension -run 'Test(ManifestBindingIDs|RuntimeLimits|ExtensionCreationPresets|PositionBatch|Example)'
+go test -tags mygo_nowebview -count=1 ./cmd/project-graph -run 'Test(ExtensionWindowLifetime|TargetPresetSettings|ContributionIDs)'
+```
+
+前一组验证宿主和内置示例，后一组覆盖窗口、预设和注册 ID。自定义包可参照 `internal/extension/host_test.go` 用 `fstest.MapFS` 提供实际清单和模块字节，调用 `Host.Install` 后执行自己的命令。测试应覆盖过期修订、无效坐标和多次释放。

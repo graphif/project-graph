@@ -1,0 +1,35 @@
+---
+title: 应用装配与模块边界
+description: 沿 newDesktop、window 和注册表追踪共享服务与窗口生命周期。
+---
+
+## 进程初始化
+
+`cmd/project-graph/desktop.go` 的 `newDesktop(dir)` 接受可替换的配置目录。传空字符串时取 `os.UserConfigDir()` 下的 `Project Graph` 子目录。测试传入临时目录隔离配置。
+
+1. 读 `connections.json`，向 `resources.Service` 注册远程、本地、草稿及内存提供者。草稿根目录是 `drafts`，内存方案 `memory` 带别名 `untitled`。
+2. 通过 `objects.RegisterWithText` 注入工作台的文字测量函数。共享 `Types` 交给 `documents.Service`。默认格式 `prg:format.prg` 绑定完整编解码器和轻量清单读取器。
+3. 初始化 Mocha 主题、屏幕尺寸策略、点阵开启、纯键盘模式开启、连续键超时 800 毫秒。若存在 `settings.json`，用最多 2 MiB 的读取器向现有 Options 解码。缺失文件使用初值，解码失败会返回错误。
+
+## 窗口初始化与释放
+
+`desktop.window` 为每个窗口创建独立 `editor.Catalog`，复用文档服务的类型表。依次注册 `objects.Register`、`presentation.Register`，构建 `Workspace` 和引用同一命令表的菜单目录。`Setup` 注入本地 URI 转换、远程对话框、设置持久化、新窗口和示例包。目录包通过 `os.OpenRoot` 提供 `fs.FS`。
+
+接着调用 `presentation.RegisterWorkbench`，最后连接共享扩展管理器。每步成功都把释放函数加入 `platform.Group`。后续出错或关闭窗口时 `Close` 按逆序释放。窗口内的标签持有文档句柄，分屏中的 Stage 各自持有 View、相机、场景和交互状态。
+
+## 注册表约束
+
+`Registry[T].Register(owner,id,value)` 校验 ID 和所有者，写锁内拒绝重复项，追加有序 ID 并递增版本。返回的释放闭包捕获注册时的版本，旧闭包再次调用时不会移除同名的新贡献。`IDs` 返回顺序切片副本，`Get` 按值返回，值内的映射仍需由调用方控制写入。
+
+## 在哪里实现功能
+
+| 包 | 职责 |
+| --- | --- |
+| `internal/base`、`internal/graph` | ID、URI、对象、事务、空间索引。图数据层与 MyGo 解耦 |
+| `internal/platform` | 注册表、条件、按键、资源和文档服务 |
+| `internal/editor`、`internal/render` | 交互计划、命令目标、场景与绘制协议 |
+| `internal/workbench` | 原生窗口、菜单、设置、异步文件操作 |
+| `builtin` | 具体图形、命令、绘制规则、文件系统与 PRG 格式 |
+| `internal/extension`、`sdk` | 扩展的宿主实现和公开消息结构 |
+
+`acceptance/dependencies_test.go` 同时检查源码与传递依赖。核心经注册表和能力查询调用具体行为。文件访问经提供者注入。核心中直接比较内置节点、边或特定文件方案，以及反向依赖 builtin 或 cmd，会触发边界测试。

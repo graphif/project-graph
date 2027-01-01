@@ -1,0 +1,47 @@
+---
+title: 对象类型、预设与绘制
+description: 继承原生编辑行为，定义属性类型，定制关系和缩放显示。
+---
+
+## objectTypes
+
+在[审阅卡片清单](../package/manifest.mdx)里，`review:card` 继承 `prg:node.text` 的文字测量、端口、编辑和宽度调整行为。`done` 由子类型新增。类型表先收集整个包再解析父链，同批父类可以出现在子类之后。
+
+| 字段 | 约束与合并规则 |
+| --- | --- |
+| id、parent、version | 本包唯一类型 ID、可解析父类型、正整数。循环继承会拒绝整批注册 |
+| schema | 属性名到 JSON 类型的映射。只支持 string、number、boolean、array、object、null。已继承字段不能改类型 |
+| defaults | 写入新对象的 JSON 初值，子项覆盖同名父项。`false` 和 `"false"` 属于不同类型 |
+| capabilities | 能力 ID 数组。清单将这些能力设为 true，最终可用性还受对象版本、锁定和父类型 Allows 限制 |
+| renderer | 渲染器 ID。查找时可回退到父类型的渲染器 |
+
+schema 校验实际出现的属性，未出现的键没有必填检查，数组元素也没有递归类型定义。父类型的检查仍可能限制内容。内置关系要求至少两个端点，`controls` 要能解码为点数组且最多 256 项。完整父类型见[对象类型表](../../development/reference/types.mdx)。
+
+## creationPresets
+
+非关系预设生成同 ID 的事务命令。宿主把光标换算到世界坐标后实例化对象，提交成功才选中，`edit: true` 会进入编辑。关系预设仅进入连线选择列表。下面两个数组可合并到 review 的同名数组中。
+
+```json
+{
+  "objectTypes": [{
+    "id": "review:link", "parent": "prg:edge.line", "version": 1,
+    "defaults": {"route": "curve", "color": "#247057"}
+  }],
+  "creationPresets": [{
+    "id": "review:create.link", "type": "review:link", "title": "审阅关系",
+    "relation": true, "properties": {"arrow": "none"}
+  }]
+}
+```
+
+载入后到「创建」页将「右拖到目标」设为「审阅关系」。选择已有节点作为两端验证路径。`properties` 仅对该预设产生的实例应用，适合让同一类型有多种外观。
+
+## renderers 与 lodPolicies
+
+清单渲染器由宿主生成 Shape。fill、stroke、radius 控制填充、描边和圆角，线宽固定为 2。字体大小取对象 fontSize，回退 32。Title 等级取 textKey 对应字符串第一行，Full 取完整文本，低于 Title 时省略文本。
+
+```json
+{"lodPolicies":[{"id":"review:detail","title":"审阅层级","thresholds":[4,8,14,48]}]}
+```
+
+阈值必须恰好四个，非负、非递减。按屏幕高度从小到大寻找首个严格大于当前高度的阈值。上例在 4 以下为密度，4 至不足 8 为点，8 至不足 14 为轮廓，14 至不足 48 为标题，48 起显示完整内容。阈值相等会跳过中间等级。注册后需在「画布」选择策略，编辑态与保留选区细节可覆盖策略。

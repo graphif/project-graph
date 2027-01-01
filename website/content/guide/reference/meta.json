@@ -1,0 +1,8 @@
+{
+  "title": "个性化与速查",
+  "description": "画布设置、菜单和键盘绑定",
+  "pages": [
+    "settings",
+    "keys"
+  ]
+}

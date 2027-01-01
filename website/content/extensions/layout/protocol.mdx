@@ -1,0 +1,50 @@
+---
+title: 布局消息与提交规则
+description: 读取版本 1 请求，选择树布局策略或精确写回指定节点坐标。
+---
+
+## 请求
+
+以下示例只展示两个节点，实际对象还可带样式、父组、附件路径和扩展属性。`children` 由关系生成，关系本身不进入 nodes。
+
+```json
+{
+  "type": "prg:layout.request",
+  "version": 1,
+  "payload": {
+    "document": "sample-release",
+    "revision": 7,
+    "nodes": [
+      {"id":"a","type":"prg:node.text","version":1,"bounds":[0,0,92,76],"properties":{"text":"编写"}},
+      {"id":"b","type":"prg:node.text","version":1,"bounds":[360,0,92,76],"properties":{"text":"审阅"}}
+    ],
+    "children": {"a":["b"]},
+    "selection": ["b"],
+    "args": {"spacing":"80","direction":"向右"}
+  }
+}
+```
+
+`document` 和 `revision` 标识快照。`nodes` 收集所有无端点且具有移动能力的对象。`children` 对每个关系把第一个端点作为源，向其余端点逐个追加，包含没有箭头的关系。目标可能被锁定或未出现在 nodes 中，同一对端点也可能重复。`selection` 可能包含边。只移动选区时取 selection 与 nodes 的 ID 交集，按需要过滤类型。Go 的空切片或空映射可能序列化为 null，读取参数时允许缺省值。
+
+## 返回树策略
+
+```json
+{"type":"prg:layout.tree","version":1,"payload":{"spacing":80}}
+```
+
+spacing 为 1 至 10000 的数字，positions 必须缺省或为空。响应先通过校验，非空 `args.spacing` 再以同范围整数覆盖响应值。宿主把所有无入边的可移动节点放入队列，层级设为 0，广度优先遍历，首次访问确定层级。没有根可达的环中节点会按零层处理。
+
+节点按快照顺序排列。记层级为 L，该层从零开始的行号为 R，间距为 s。默认左上角坐标是 `[L × (300+s), R × (100+s)]`。方向为「向下」时使用 `[R × (300+s), L × (100+s)]`。上例 a 位于 (0, 0)，b 向右时位于 (380, 0)，向下时位于 (0, 180)。固定步长不会按各节点实际宽高自动避让。
+
+## 只调整指定对象
+
+```json
+{"type":"prg:layout.positions","version":1,"payload":{"positions":{"b":[420,120]}}}
+```
+
+只移动 b 的左上角，保留其尺寸以及 a 的位置。每个键是输入中可移动对象的非空 ID，每个值恰好两个非 null 数字，绝对值均不得超过 `1e12`。至少返回一个目标。即使返回精确坐标，宿主仍会解析非空的 `args.spacing`。
+
+## 提交与失败
+
+宿主只接受版本 1 和以上两种 type。提交使用请求快照修订号，逐个复核移动能力与上下文取消信号。若实际写入数和指定 ID 数不符，整个事务失败。文档已变化时应获取新快照重新计算。成功后可以一次撤销本批位置变更。未开启减少动画时，宿主用 320 毫秒过渡显示结果。

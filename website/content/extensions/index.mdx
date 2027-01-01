@@ -1,0 +1,23 @@
+---
+title: 扩展开发指南
+description: 用 SDK v1 声明自定义对象、菜单和面板，通过 WebAssembly 返回布局结果。
+---
+
+[全部文档](../index.mdx) · [用户手册](../guide/index.mdx) · [开发者指南](../development/index.mdx)
+
+## 运行仓库示例
+
+1. 在仓库根目录执行 `go run -tags mygo_nowebview ./cmd/project-graph`。先新建一个空白工程，方便观察坐标变化。
+2. 按 `Ctrl+Shift+P`，执行「管理扩展」。没有已启用扩展时可点击「安装思维导图示例」。也可选「从目录加载扩展」，指定 `sdk/mindmap`。
+3. 在命令面板执行「创建思维导图主题」，输入「发布计划」并提交。再创建两个主题，用右拖连接。要使用示例分支样式，先在「设置 → 创建」把「右拖到目标」的关系预设改成「思维导图分支」。
+4. 选中一个主题，按 `Ctrl+Alt+L`，macOS 使用 `Command+Option+L`。也可以打开「管理扩展」，在面板填写节点间距 80、方向「向下」，点「应用布局」。
+5. 在「设置 → 画布」选择「语义层级」，逐步缩小视图观察标题和轮廓。若选区始终保留细节，先取消选择。
+
+**布局范围**是整份工程中的可移动非关系对象。示例的选区条件控制命令何时可用。若只希望调整选中的节点，编写返回显式坐标的模块，见[位置响应](./layout/protocol.mdx)。
+
+## 从现有包开始改
+
+- [最小扩展包](./package/manifest.mdx)包含可直接保存的清单和模块。制作第一个扩展时只需两个文件。
+- [对象与预设](./contributions/objects.mdx)、[命令与面板](./contributions/actions.mdx)、[菜单挂载](./contributions/menus.mdx)解释各类贡献的关联方式。
+- [WASM 调用约定](./layout/abi.mdx)和[布局消息](./layout/protocol.mdx)用于替换示例算法。
+- [验证与排错](./package/testing.mdx)覆盖加载、停用、重装和提交失败。

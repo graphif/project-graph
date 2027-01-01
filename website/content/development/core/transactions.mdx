@@ -1,0 +1,48 @@
+---
+title: 事务、历史与增量同步
+description: 原子修改多个对象和附件，处理过期计算、撤销与外部变化集。
+---
+
+## 一次提交的边界
+
+同步操作可用 `Document.Edit`。跨异步步骤的结果使用 `Apply(expected, true, fn)`，传入开始计算时记录的修订号。下面的函数可放在能导入 `internal/graph` 的 Go 包中，`g` 为该包别名，`fmt` 为标准库。
+
+```go
+func rename(doc *g.Document, revision uint64, id, text string) error {
+    return doc.Apply(revision, true, func(tx *g.Tx) error {
+        obj, ok := tx.Get(id)
+        if !ok {
+            return fmt.Errorf("找不到对象 %s", id)
+        }
+        if !doc.Types().Can(obj, "prg:editable") || obj.Type != "prg:node.text" {
+            return fmt.Errorf("请选择可编辑的文本节点")
+        }
+        obj.Properties.Set("text", text)
+        def, _ := doc.Types().Resolve(obj.Type)
+        obj.Bounds = def.Measure(obj)
+        tx.Put(obj)
+        return nil
+    })
+}
+```
+
+调用方先检查视图写权限。`Apply` 在文档写锁内执行回调，用 `tx.Get`、`tx.Related` 读取包含待提交修改的状态。重复调用会获取同一文档锁的读取或编辑方法可能死锁。`Insert` 拒绝空 ID 与重复项，`Put` 克隆写入，`Delete` 记录删除，`SetFile` 可把附件和节点放进同一变化集。
+
+## 提交顺序
+
+1. 检查期望修订号，失败时返回「文档已修改，请重试」。回调报错直接丢弃暂存写入。
+2. 按首次写入顺序比较对象前后值，按名称排序比较文件。空的本地修改直接成功，外部空变化报错。
+3. 暂时重放变更并更新依赖索引，按最终图验证引用。端点至少两个且互异，必须存在，不能指向关系自身。父链必须存在且无环。删除前在同一事务清理依赖，失败时反向重放。
+4. 记录新对象顺序，写入历史，清空重做栈，增加修订号。文件有变更时 `FileRevision` 同步到新修订号。订阅通道保留最新信号，消费者用 `Since` 拉取差异。
+
+## 三种版本信息
+
+| 状态 | 用法 |
+| --- | --- |
+| `revision` 与 `saved` | 两者不同即为 Dirty。`MarkSaved` 只接受从旧保存点到当前版本之间的值。写入 r10 期间编辑到 r11，写完仍为脏 |
+| undo / redo | 本地撤销栈最多 256 项。`History(false)` 撤销，`History(true)` 重做。重放也产生新修订号 |
+| 增量日志 | 最近 64 个变化集。请求未来修订号或超出窗口时 `Since` 返回 false，场景应从快照重建 |
+
+## 外部会话
+
+`Receive` 要求文档 ID 匹配、变化集非空、传入修订号等于当前值加一。文件和对象不能重复，每项 Before 必须匹配现状。接收成功清空本地撤销与重做，并标记 External。会话保存跳过外部变化，详见[句柄与会话](../storage/resources.mdx)。

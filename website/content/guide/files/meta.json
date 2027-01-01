@@ -1,0 +1,9 @@
+{
+  "title": "工程与分享",
+  "description": "本地保存、远程连接与内容导出",
+  "pages": [
+    "save",
+    "remote",
+    "share"
+  ]
+}

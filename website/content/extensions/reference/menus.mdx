@@ -1,0 +1,240 @@
+---
+title: 菜单挂载点索引
+description: 查找默认桌面窗口中 24 个菜单的 ID、锚点与饼盘槽位。
+---
+
+在 `menus[].menu` 中填菜单 ID，`before` 或 `after` 引用该菜单中已有的入口 ID。下列列表按初始顺序排列，用户自定义和上下文过滤会改变实际显示结果。饼盘按从零开始的槽位计数，默认八个槽位都已占用。参见[菜单贡献](../contributions/menus.mdx)。
+
+## prg:menu.source-port
+
+- `prg:edge.source-up`
+- `prg:edge.source-left`
+- `prg:edge.source-auto`
+- `prg:edge.source-right`
+- `prg:edge.source-down`
+
+## prg:menu.context-source-port
+
+- `prg:menu.context-source-port.corner-top-left`
+- `prg:edge.source-up`
+- `prg:menu.context-source-port.corner-top-right`
+- `prg:edge.source-left`
+- `prg:edge.source-auto`
+- `prg:edge.source-right`
+- `prg:menu.context-source-port.corner-bottom-left`
+- `prg:edge.source-down`
+- `prg:menu.context-source-port.corner-bottom-right`
+
+## prg:menu.target-port
+
+- `prg:edge.target-up`
+- `prg:edge.target-left`
+- `prg:edge.target-auto`
+- `prg:edge.target-right`
+- `prg:edge.target-down`
+
+## prg:menu.context-target-port
+
+- `prg:menu.context-target-port.corner-top-left`
+- `prg:edge.target-up`
+- `prg:menu.context-target-port.corner-top-right`
+- `prg:edge.target-left`
+- `prg:edge.target-auto`
+- `prg:edge.target-right`
+- `prg:menu.context-target-port.corner-bottom-left`
+- `prg:edge.target-down`
+- `prg:menu.context-target-port.corner-bottom-right`
+
+## prg:menu.edge-direction
+
+- `prg:edge.endpoint-up`
+- `prg:edge.endpoint-left`
+- `prg:edge.endpoint-auto`
+- `prg:edge.endpoint-right`
+- `prg:edge.endpoint-down`
+
+## prg:menu.context-edge-direction
+
+- `prg:edge.endpoint-up`
+- `prg:edge.endpoint-left`
+- `prg:edge.endpoint-auto`
+- `prg:edge.endpoint-right`
+- `prg:edge.endpoint-down`
+
+## prg:menu.text.border
+
+- `prg:menu.text.border.solid`
+- `prg:menu.text.border.dashed`
+- `prg:menu.text.border.none`
+
+## prg:menu.section.border
+
+- `prg:menu.section.border.solid`
+- `prg:menu.section.border.dashed`
+- `prg:menu.section.border.none`
+
+## prg:menu.edge.line
+
+- `prg:menu.edge.line.solid`
+- `prg:menu.edge.line.dashed`
+- `prg:menu.edge.line.double`
+
+## prg:menu.edge.arrow
+
+- `prg:menu.edge.arrow.default`
+- `prg:menu.edge.arrow.hollow-triangle`
+- `prg:menu.edge.arrow.filled-triangle`
+- `prg:menu.edge.arrow.hollow-diamond`
+- `prg:menu.edge.arrow.filled-diamond`
+
+## prg:menu.text-size
+
+- `prg:text.font-larger`
+- `prg:text.font-smaller`
+- `prg:text.toggle-width`
+
+## prg:menu.align
+
+- `prg:layout.align-top`
+- `prg:layout.align-horizontal`
+- `prg:layout.align-bottom`
+- `prg:layout.align-left`
+- `prg:layout.align-vertical`
+- `prg:layout.align-right`
+
+## prg:menu.clipboard
+
+- `prg:editor.copy`
+- `prg:editor.paste`
+- `prg:editor.delete-selection`
+- `prg:editor.undo`
+- `prg:editor.redo`
+
+## prg:menu.context-graph
+
+- `prg:workbench.create`
+- `prg:relation.create`
+- `prg:text.toggle-width`
+- `prg:graph.edge.reverse`
+- `prg:section.group`
+- `prg:section.ungroup`
+- `prg:section.collapse`
+
+## prg:menu.file
+
+- `prg:file.new`
+- `prg:file.open`
+- `prg:file.location`
+- `prg:file.save`
+- `prg:file.save-as`
+- `prg:file.save-to-location`
+- `prg:file.export`
+- `prg:file.export-remote`
+- `prg:recent`
+
+## prg:menu.edit
+
+- `prg:editor.undo`
+- `prg:editor.redo`
+- `prg:editor.copy`
+- `prg:editor.paste`
+- `prg:editor.select-all`
+- `prg:graph.node.edit`
+- `prg:workbench.properties`
+- `prg:graph.toggle-lock`
+- `prg:editor.delete-selection`
+- `prg:workbench.search`
+
+## prg:menu.graph
+
+- `prg:workbench.create`
+- `prg:object.create`
+- `prg:relation.create`
+- `prg:layout.align-bottom`
+- `prg:tree.layout-down`
+- `prg:text.toggle-width`
+- `prg:graph.edge.reverse`
+- `prg:menu.edge-direction`
+- `prg:menu.source-port`
+- `prg:menu.target-port`
+- `prg:section.group`
+- `prg:section.ungroup`
+- `prg:section.collapse`
+- `prg:red`
+- `prg:blue`
+
+## prg:menu.view
+
+- `prg:workbench.commands`
+- `prg:camera.fit-selection`
+- `prg:camera.reset`
+- `prg:workbench.pen`
+- `prg:workbench.split`
+- `prg:workbench.new-window`
+- `prg:workbench.settings`
+- `prg:workbench.contributions`
+
+## prg:menu.open
+
+- `prg:file.open`
+- `prg:file.location`
+- `prg:recent`
+
+## prg:menu.save
+
+- `prg:file.save-as`
+- `prg:file.save-to-location`
+- `prg:file.export`
+- `prg:file.export-remote`
+
+## prg:menu.tab
+
+- `prg:file.save`
+- `prg:file.save-as`
+- `prg:file.save-to-location`
+- `prg:file.export`
+- `prg:file.export-remote`
+- `prg:workbench.split`
+- `prg:file.close`
+
+## prg:menu.bar
+
+- `prg:menu.file`
+- `prg:menu.edit`
+- `prg:menu.graph`
+- `prg:menu.view`
+
+## prg:menu.context
+
+- `prg:menu.clipboard`
+- `prg:palette`
+- `prg:menu.context-source-port`
+- `prg:menu.context-target-port`
+- `prg:menu.context-edge-direction`
+- `prg:menu.edge.line`
+- `prg:menu.edge.arrow`
+- `prg:menu.align`
+- `prg:menu.text-size`
+- `prg:menu.text.border`
+- `prg:menu.section.border`
+- `prg:context.create`
+- `prg:context.open`
+- `prg:graph.node.edit`
+- `prg:workbench.properties`
+- `prg:graph.toggle-lock`
+- `prg:context.tree`
+- `prg:menu.context-graph`
+- `prg:camera.fit-selection`
+
+## prg:menu.pie
+
+触发键 `q`。
+
+- 槽位 0 · `prg:object.create`
+- 槽位 1 · `prg:red`
+- 槽位 2 · `prg:graph.node.edit`
+- 槽位 3 · `prg:blue`
+- 槽位 4 · `prg:layout.align-bottom`
+- 槽位 5 · `prg:editor.delete-selection`
+- 槽位 6 · `prg:editor.undo`
+- 槽位 7 · `prg:camera.fit-selection`

@@ -1,0 +1,8 @@
+{
+  "title": "扩展包",
+  "description": "创建、加载和诊断扩展包",
+  "pages": [
+    "manifest",
+    "testing"
+  ]
+}

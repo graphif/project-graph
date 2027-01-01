@@ -1,0 +1,55 @@
+---
+title: 命令、条件、快捷键与面板
+description: 控制布局的可用范围，把原生表单的字符串参数传给模块。
+---
+
+## 把输入连接到命令
+
+在[最小包](../package/manifest.mdx)的 contributes 中添加以下两个字段。键盘和面板都调用 `review:arrange`。面板「应用布局」会收集当前输入作为 args，直接按快捷键走命令自己的默认路径。
+
+```json
+{
+  "keybindings": [{
+    "id": "review:key.arrange", "command": "review:arrange",
+    "key": "mod+alt+l", "when": "prg:editor.focus"
+  }],
+  "views": [{
+    "id": "review:options", "title": "审阅布局", "command": "review:arrange",
+    "fields": [
+      {"id":"spacing", "label":"间距", "type":"numberInput", "value":"80"},
+      {"id":"direction", "label":"方向", "type":"select", "value":"向右", "options":["向右","向下"]}
+    ]
+  }]
+}
+```
+
+示例与 mindmap 使用同一按键。测试时仅启用一个，或更换组合。`keybindings` 的 command 必须属于本包。优先级为 10。显式 id 能在重新排列或修改按键后继续关联用户覆盖。省略时宿主按命令、便携键序列和条件生成 ID，条件非空时附加去除首尾空白后 SHA-256 的前 8 字节十六进制值。
+
+## 条件表达式
+
+`commands[].when` 控制命令，`keybindings[].when` 额外限制输入入口。宿主对布局命令自动增加 `!prg:document.read-only`。条件为空时允许，最终结果必须是布尔 true。下面的条件要求画布聚焦、有至少两个可移动对象，且没有进行手势。
+
+```text
+prg:editor.focus && prg:selection.alignable >= 2 && !prg:interaction.active
+```
+
+支持括号、单引号或双引号字符串、数值、true、false、上下文 ID 和 `hasCapability('prg:movable')`。优先级从高到低为 `!`、比较、`&&`、`||`。比较支持 `==`、`!=`、`>`、`>=`、`<`、`<=`。相等按值和类型判断，大小比较要求数字。解析上限 256 个词法单元。
+
+| 变量 | 求值方式 |
+| --- | --- |
+| `prg:editor.focus`、`prg:input.focus` | View 中分别对应未编辑文字、正在编辑文字 |
+| `prg:selection.count`、`prg:selection.nodes`、`prg:selection.edges` | 选区总数、无端点对象数、有端点关系数 |
+| `prg:selection.type` | 同类选区的完整类型 ID，空选区或混合类型为空串 |
+| `prg:selection.connectable`、`prg:selection.alignable` | 可连接、可移动的数量 |
+| `prg:selection.width-mode`、`prg:selection.adjustable-edges` | 支持宽度模式和可调整关系的数量 |
+| `prg:keyboard-only`、`prg:interaction.active` | 纯键盘模式、当前存在手势 |
+| `prg:tool.active`、`prg:platform` | 当前工具 ID、Go 平台名，如 `windows` 或 `darwin` |
+| `prg:undo`、`prg:redo` | 当前能否撤销、重做 |
+
+能力查询对选区取并集。若要求全体可移动，用 `prg:selection.count > 0 && prg:selection.alignable == prg:selection.count`。
+
+## views 字段和错误
+
+面板命令必须已经注册且属于本包。每个面板最多 32 项，字段 ID 非空且不能重复。`textInput` 接收文字；`numberInput` 的控件范围为负十亿至十亿、步长 1；`select` 必须在 options 中包含初始 value。三个控件的 value 和传给命令的值都是字符串。
+
+布局另行校验非空间距，必须是 1 至 10000 的整数字符串。面板数值控件允许输入的范围更宽，输入 0 会在布局阶段报错。`direction` 的特殊值为「向下」。

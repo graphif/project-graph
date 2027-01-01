@@ -1,0 +1,52 @@
+---
+title: PRG 归档格式 v1
+description: 构造可读的最小工程，区分 ZIP、JSON、对象图三个阶段的校验。
+---
+
+## 最小工程
+
+`builtin/documentio/prg.go` 将扩展名 `.prg`、媒体类型 `application/vnd.project-graph` 对应到 ZIP 归档。下面的 Python 3 示例在当前目录独占创建 `sample.prg`，文件已存在时会报错。用「从本地打开」读取后执行「适应全部节点」，应看到两个文本节点和一条连接。
+
+```python
+import json
+from zipfile import ZipFile, ZIP_DEFLATED
+
+manifest = {
+    "format": "project-graph", "version": 1, "entry": "graph/",
+    "documentId": "sample-release", "createdAt": "2026-01-01T00:00:00Z"
+}
+nodes = [
+    {"id": "a", "type": "prg:node.text", "version": 1,
+     "bounds": [0, 0, 92, 76], "properties": {"text": "编写", "fontSize": 32}},
+    {"id": "b", "type": "prg:node.text", "version": 1,
+     "bounds": [360, 0, 92, 76], "properties": {"text": "审阅", "fontSize": 32}}
+]
+edges = [{"id": "ab", "type": "prg:edge.line", "version": 1,
+          "bounds": [0, 0, 0, 0], "ends": ["a", "b"],
+          "properties": {"route": "curve", "arrow": "end"}}]
+with ZipFile("sample.prg", "x", compression=ZIP_DEFLATED) as archive:
+    for path, value in [("manifest.json", manifest), ("graph/nodes.json", nodes),
+                        ("graph/edges.json", edges), ("graph/order.json", ["a", "b", "ab"])]:
+        archive.writestr(path, json.dumps(value, ensure_ascii=False).encode("utf-8"))
+```
+
+空工程只需有效清单和内容为 `[]` 的 `graph/nodes.json`。应用重新编码时补齐其余结构。
+
+## 条目约定
+
+| 路径 | 解码与编码规则 |
+| --- | --- |
+| `manifest.json` | 必需。format、version、entry 与示例一致。documentId 非空，createdAt 按 RFC3339Nano 解析。写出时用 UTC 并更新 updatedAt，缺省 extensions 置为空对象 |
+| `graph/nodes.json` | 必需数组。写出无端点且类型不等于 `prg:section` 的对象 |
+| `graph/edges.json` | 可选数组。编码时有端点的对象优先归入此处 |
+| `graph/sections.json` | 可选数组。保存内置分组 |
+| `graph/order.json` | 可选 ID 序列。长度必须等于总对象数，每个 ID 恰好一次。缺失时按节点、边、分组依次拼接 |
+| `metadata.json`、`graph/styles.json` | 缺失时编码器分别补空对象、空数组 |
+| 其余路径 | 作为 `Snapshot.Files` 保存原始字节，包括附件。与前五个保留路径重名会使编码失败 |
+
+## 校验和往返
+
+- 文件型文档打开时先限制输入为 1 GiB。ZIP 最多 65,536 项，目录跳过，文件必须普通、唯一、累计解压不超过 1 GiB。路径必须通过 `fs.ValidPath`，额外拒绝单点、反斜杠、冒号与 NUL。
+- 核心 JSON 逐项验证 UTF-8。三个对象数组都拒绝 null，跨数组 ID 同样不能重复。随后 `graph.Load` 负责迁移、字段类型和引用校验。只读清单的 `ReadManifest` 使用 ReaderAt，单独限制清单为 2 MiB。
+- 写出按路径排序。PNG、ZIP、JPG、JPEG、MP3、MP4、WebP、OGG、GIF、WebM 使用 Store，其他条目使用 Deflate。更新日期和压缩方式会改变归档字节，测试应比较解码后的数据、额外字段和附件。
+- 恢复副本在清单中增加 `source`、`sourceRevision` 与 `recoveredAt`。工程的格式版本、单个对象版本和内存修订号有各自用途。读取记录时参见[对象迁移](../core/model.mdx)。

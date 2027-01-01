@@ -1,0 +1,12 @@
+{
+  "title": "开发者指南",
+  "description": "Go 桌面端架构、数据存储与回归测试",
+  "root": true,
+  "pages": [
+    "index",
+    "core",
+    "editor",
+    "storage",
+    "reference"
+  ]
+}

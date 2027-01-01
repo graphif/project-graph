@@ -1,0 +1,38 @@
+---
+title: 开发者指南
+description: 启动 Go 桌面端，理解模块边界，按改动范围选择验证入口。
+---
+
+[全部文档](../index.mdx) · [用户手册](../guide/index.mdx) · [扩展开发指南](../extensions/index.mdx)
+
+## 运行和测试
+
+在仓库根目录执行。`go.mod` 声明 Go 1.27.3，桌面框架为 `github.com/egoist/mygo v1.0.0-beta.14`。首次编译需要获取 Go 模块。`mygo.json` 指定入口 `./cmd/project-graph` 和应用标识 `io.github.graphif.projectgraph`。
+
+```sh
+go version
+go run -tags mygo_nowebview ./cmd/project-graph
+```
+
+在新建工程中按 Insert 创建文本，右拖创建目标，再保存并重开。检查文字、连线和位置。要复现某个命令，在命令面板打开「调试窗口 · Contributions」，对照[内置命令表](./reference/commands.mdx)查找注册 ID。
+
+## 按问题选入口
+
+| 要修改的行为 | 入口 | 需要核对 |
+| --- | --- | --- |
+| 新窗口、共享工程、默认配置 | [应用装配](./core/architecture.mdx) | 进程和窗口的资源所有权 |
+| 选区与输入 | [命令分派](./core/commands.mdx)、[手势与相机](./editor/input.mdx) | 焦点、能力、失效的操作上下文 |
+| 对象编辑与撤销 | [类型和测量](./core/model.mdx)、[事务](./core/transactions.mdx) | 引用、迁移、历史与附件 |
+| 大图绘制 | [场景与渲染](./editor/render.mdx) | 索引、细节等级、缓存失效 |
+| 文件读写 | [PRG 编解码](./storage/prg.mdx)、[资源提供者](./storage/resources.mdx) | 内容版本、目标身份、冲突 |
+| 第三方贡献 | [扩展开发指南](../extensions/index.mdx) | 清单、注册和布局协议 |
+
+## 验证改动
+
+```sh
+go test -tags mygo_nowebview -count=1 ./internal/graph ./internal/editor ./internal/render
+go test -tags mygo_nowebview -count=1 ./acceptance ./cmd/project-graph
+go test -tags mygo_nowebview -count=1 ./...
+```
+
+`-count=1` 强制执行本轮用例。桌面测试通过 `apptest.Run` 驱动原生控件。`TestShareWindows` 检查多窗口，`TestMasterCommandEntryPoints` 覆盖按键入口，`TestSFTPWorkspaceLifecycle` 覆盖远程工程。更多用例见[回归验证](./reference/testing.mdx)。

@@ -1,0 +1,9 @@
+{
+  "title": "实现参考",
+  "description": "内置注册项和验证方法",
+  "pages": [
+    "commands",
+    "types",
+    "testing"
+  ]
+}

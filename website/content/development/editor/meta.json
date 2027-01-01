@@ -1,0 +1,9 @@
+{
+  "title": "编辑器与渲染",
+  "description": "输入、布局、空间查询与绘制",
+  "pages": [
+    "input",
+    "operations",
+    "render"
+  ]
+}

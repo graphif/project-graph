@@ -1,0 +1,32 @@
+---
+title: 资源、文档句柄与会话
+description: 梳理打开去重、并发写入、版本检查、另存和恢复副本。
+---
+
+## 打开与关闭
+
+`internal/platform/documents/service.go` 的 `identify` 去掉 URI 片段，先按 scheme 匹配文档会话提供者，否则通过资源服务 Lookup 拿规范 URI、Key 和标题。`#node=` 片段由工作台在打开后定位。`Binding` 同时记录 Format 和 Version。
+
+`reserve` 在服务锁内按 Key 建立等待通道，其他相同 Key 的请求等待释放或取消。不同 Key 可并行操作。重复 Open 增加现有 Handle 的 users，重复 Create 返回冲突。最后一个使用者调用 `Close(false)` 时，若仍有未保存修改则返回 ErrDirty。其余使用者关闭只减少计数。
+
+## 文件写入顺序
+
+`Handle.write` 串行化写入。`persist` 保留目标 Key，拒绝另一个已打开的句柄，获取一次快照并编码。写入 Options 带 ExpectedKey、已知 Version、ContentType。在没有已知版本且禁止替换时使用 CreateOnly。成功后更新版本和最近列表，按快照修订号标记已保存。
+
+| 方法 | 成功后的状态 |
+| --- | --- |
+| Save | 保存当前绑定。写入期间出现的新修改仍为 Dirty |
+| SaveAs | 新目标写入成功后切换 open 索引与绑定，解除并关闭原会话。同一 Key 切换格式时要求换文件 |
+| Export | 独立快照写入文件，保留原绑定和保存点。已打开目标会冲突 |
+| Recovery | 使用默认格式和来源元数据写副本，禁止使用源 Key 或已占用目标 |
+
+## 各提供者如何检查版本
+
+- 本地文件读取时计算 SHA-256 再回到文件起点。写入同目录 `.pg-*` 临时文件并计算摘要，同步、关闭、复查版本与取消信号，再重命名。草稿使用独立根目录。
+- WebDAV 用深度 1 的 PROPFIND 列目录。新建时使用 `If-None-Match: *`，强 ETag 更新使用 `If-Match`。缺失或弱 ETag 需要读回内容，版本带 `sha256:` 前缀。重写前重新比较内容，随后发 `If-Match: *`。409 和 412 映射冲突，401 和 403 映射只读，404 映射缺失。
+- SFTP、FTP 和 FTPS 用文件摘要作版本。先上传到带 `.part-` 随机后缀的目标，必要时下载旧文件核对创建条件或期望版本，再重命名。失败时尝试清理临时文件。客户端复查和重命名之间仍有其他写入者介入的时间窗口。
+- 远程地址的 authority 为连接 ID。解析后按用户名、主机端口和清理后的路径构造身份。写入前重新验证 ExpectedKey，防止连接编辑期间写错目标。连接参数见[远程连接](../../guide/files/remote.mdx)。
+
+## 会话提供者
+
+会话通过 Snapshot 初始化。`Refresh` 在非阻塞循环里消费 Changes，流关闭返回 EOF，变化逐项送入 `Document.Receive`。保存先检查 Write 能力，再从 `Since(sent)` 获取增量。按顺序提交本地变化，外部变化只推进游标。成功 Flush 后才 MarkSaved。若日志已过期，另存快照可保留当前内容。验收入口为 `acceptance/replacement_test.go` 的 `TestSessionChanges`。

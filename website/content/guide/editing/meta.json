@@ -1,0 +1,10 @@
+{
+  "title": "画布与编辑",
+  "description": "选择、创建、连线与排布",
+  "pages": [
+    "canvas",
+    "nodes",
+    "relations",
+    "keyboard"
+  ]
+}

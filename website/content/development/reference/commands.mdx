@@ -1,0 +1,275 @@
+---
+title: 内置命令表
+description: 按功能查找 212 条命令的 ID、事务标记、执行条件和参数。
+---
+
+来源为默认桌面窗口的 `Editor.Commands`。条件列记录 `Command.Condition` 的原始表达式。空白以短横线标示，运行时还可能有 Go 谓词、参数验证、当前视图或对象能力检查。「事务」表示设置了 `Transactional`，「按住」表示提供 `Hold`。绑定见[快捷键表](../../guide/reference/keys.mdx)。
+
+## 交互参数
+
+`Action.Args` 是字符串映射。下表列出带 `Arguments` 描述的输入。颜色、枚举和多行输入由工作台生成相应控件。
+
+| 命令 | 键 | 输入 | 默认值 | 选项 |
+| --- | --- | --- | --- | --- |
+| 创建节点 | `text` | 初始文字 | — | — |
+| 编辑详情 | `details` | 详细信息 | — | — |
+| 合并文本节点 | `separator` | 连接符（n 换行，t 制表符，留空直接拼接） | `n` | — |
+| 拆分文本节点 | `separator` | 分隔符（n 换行，t 制表符） | `n` | — |
+| 设置字体 | `fontFamily` | 字体名称 | `Microsoft YaHei` | — |
+| 设置字重 | `fontWeight` | 字重 | `400` | `100`、`200`、`300`、`400`、`500`、`600`、`700`、`800`、`900` |
+| 设置颜色 | `color` | 填充颜色 | `#89b4fa` | — |
+| 更改连线路径 | `route` | 路径样式 | `curve` | `line`、`curve`、`orthogonal`、`arc`、`spline` |
+| 修改属性 | `key` | 属性名 | `text` | — |
+| 修改属性 | `value` | 属性值 | — | — |
+
+## 工程与工作台
+
+| 操作 | 命令 ID | 执行 | 声明条件 |
+| --- | --- | --- | --- |
+| 复制树结构为缩进文本 | `prg:export.tree-text` | 普通 | — |
+| 复制树结构为 Markdown | `prg:export.tree-markdown` | 普通 | — |
+| 复制网状结构为纯文本 | `prg:export.network-text` | 普通 | — |
+| 复制网状结构为 Mermaid | `prg:export.network-mermaid` | 普通 | — |
+| 新建工程 | `prg:file.new` | 普通 | — |
+| 关闭标签页 | `prg:file.close` | 普通 | — |
+| 从本地打开 | `prg:file.open` | 普通 | — |
+| 保存 | `prg:file.save` | 普通 | — |
+| 保存到本地 | `prg:file.save-as` | 普通 | — |
+| 导出到本地 | `prg:file.export` | 普通 | — |
+| 从远程打开 | `prg:file.location` | 普通 | — |
+| 保存到远程 | `prg:file.save-to-location` | 普通 | — |
+| 导出到远程 | `prg:file.export-remote` | 普通 | — |
+| 设置 | `prg:workbench.settings` | 普通 | — |
+| 选择创建类型 | `prg:workbench.create` | 普通 | — |
+| 对象属性 | `prg:workbench.properties` | 普通 | — |
+| 打开内容 | `prg:workbench.open-content` | 普通 | — |
+| 命令面板 | `prg:workbench.commands` | 普通 | — |
+| 快速访问 | `prg:workbench.quick` | 普通 | — |
+| 查找节点 | `prg:workbench.search` | 普通 | — |
+| 下一个工程 | `prg:workbench.next-tab` | 普通 | — |
+| 上一个工程 | `prg:workbench.previous-tab` | 普通 | — |
+| 查找标签 | `prg:workbench.tags` | 普通 | — |
+| 最近文件与草稿 | `prg:workbench.recent` | 普通 | — |
+| 管理扩展 | `prg:workbench.extensions` | 普通 | — |
+| 调试窗口 · Contributions | `prg:workbench.contributions` | 普通 | — |
+| 切换全屏 | `prg:workbench.fullscreen` | 普通 | — |
+| 切换最大化 | `prg:workbench.maximize` | 普通 | — |
+| 切换到深色主题 | `prg:workbench.dark` | 普通 | — |
+| 切换到浅色主题 | `prg:workbench.light` | 普通 | — |
+| 切换背景点阵 | `prg:workbench.grid-dots` | 普通 | — |
+| 切换背景水平线 | `prg:workbench.grid-horizontal` | 普通 | — |
+| 切换背景垂直线 | `prg:workbench.grid-vertical` | 普通 | — |
+| 切换直角坐标系 | `prg:workbench.grid-cartesian` | 普通 | — |
+| 切换纯键盘作图 | `prg:workbench.keyboard` | 普通 | — |
+| 左键选择和移动 | `prg:workbench.select-mode` | 普通 | — |
+| 左键绘制 | `prg:workbench.draw-mode` | 普通 | — |
+| 导入图片 | `prg:file.import-image` | 普通 | — |
+| 导入 SVG | `prg:file.import-svg` | 普通 | — |
+| 切换分屏 | `prg:workbench.split` | 普通 | — |
+| 新窗口 | `prg:workbench.new-window` | 普通 | — |
+| 切换画笔 | `prg:workbench.pen` | 普通 | — |
+| 打开饼盘 | `prg:menu.open` | 按住 | — |
+
+## 相机与视角
+
+| 操作 | 命令 ID | 执行 | 声明条件 |
+| --- | --- | --- | --- |
+| 适应画布 | `prg:camera.fit-selection` | 普通 | — |
+| 重置视角 | `prg:camera.reset` | 普通 | — |
+| 向上移动相机 | `prg:camera.move-up` | 按住 | — |
+| 向上翻页 | `prg:camera.page-up` | 普通 | — |
+| 向下移动相机 | `prg:camera.move-down` | 按住 | — |
+| 向下翻页 | `prg:camera.page-down` | 普通 | — |
+| 向左移动相机 | `prg:camera.move-left` | 按住 | — |
+| 向左翻页 | `prg:camera.page-left` | 普通 | — |
+| 向右移动相机 | `prg:camera.move-right` | 按住 | — |
+| 向右翻页 | `prg:camera.page-right` | 普通 | — |
+| 放大视图 | `prg:camera.zoom-in` | 按住 | — |
+| 缩小视图 | `prg:camera.zoom-out` | 按住 | — |
+| 还原上次视角 | `prg:camera.restore` | 普通 | — |
+| 重置缩放比例 | `prg:camera.reset-scale` | 普通 | — |
+| 移动到原点 | `prg:camera.origin` | 普通 | — |
+| 停止相机移动 | `prg:camera.stop` | 普通 | — |
+| 适应全部节点 | `prg:camera.fit-all` | 普通 | — |
+| 聚焦随机节点 | `prg:camera.random` | 普通 | — |
+| 居中显示选区 | `prg:camera.center-selection` | 普通 | — |
+
+## 选择与编辑
+
+| 操作 | 命令 ID | 执行 | 声明条件 |
+| --- | --- | --- | --- |
+| 创建节点 | `prg:object.create` | 事务 | `!prg:document.read-only` |
+| 建立连接 | `prg:relation.create` | 事务 | `!prg:document.read-only` |
+| 编辑文字 | `prg:graph.node.edit` | 普通 | `prg:selection.count == 1 && hasCapability('prg:editable') && !prg:document.read-only` |
+| 删除选中对象 | `prg:editor.delete-selection` | 事务 | `(prg:selection.count > 0) && !prg:document.read-only` |
+| 切割经过的对象 | `prg:editor.cut-path` | 事务 | `(prg:interaction.active) && !prg:document.read-only` |
+| 锁定或解锁 | `prg:graph.toggle-lock` | 事务 | `(hasCapability('prg:lockable')) && !prg:document.read-only` |
+| 全选 | `prg:editor.select-all` | 普通 | — |
+| 撤销 | `prg:editor.undo` | 普通 | `prg:undo && !prg:document.read-only` |
+| 重做 | `prg:editor.redo` | 普通 | `prg:redo && !prg:document.read-only` |
+| 向上选择 | `prg:editor.select-up` | 普通 | — |
+| 向上增选 | `prg:editor.extend-up` | 普通 | — |
+| 向上移动 | `prg:editor.move-up` | 事务 | `(prg:selection.alignable > 0) && !prg:document.read-only` |
+| 向上跳移 | `prg:editor.jump-up` | 事务 | `(prg:selection.alignable > 0) && !prg:document.read-only` |
+| 向上创建文本节点并连接 | `prg:editor.create-up` | 事务 | `(prg:selection.connectable == 1) && !prg:document.read-only` |
+| 向下选择 | `prg:editor.select-down` | 普通 | — |
+| 向下增选 | `prg:editor.extend-down` | 普通 | — |
+| 向下移动 | `prg:editor.move-down` | 事务 | `(prg:selection.alignable > 0) && !prg:document.read-only` |
+| 向下跳移 | `prg:editor.jump-down` | 事务 | `(prg:selection.alignable > 0) && !prg:document.read-only` |
+| 向下创建文本节点并连接 | `prg:editor.create-down` | 事务 | `(prg:selection.connectable == 1) && !prg:document.read-only` |
+| 向左选择 | `prg:editor.select-left` | 普通 | — |
+| 向左增选 | `prg:editor.extend-left` | 普通 | — |
+| 向左移动 | `prg:editor.move-left` | 事务 | `(prg:selection.alignable > 0) && !prg:document.read-only` |
+| 向左跳移 | `prg:editor.jump-left` | 事务 | `(prg:selection.alignable > 0) && !prg:document.read-only` |
+| 向左创建文本节点并连接 | `prg:editor.create-left` | 事务 | `(prg:selection.connectable == 1) && !prg:document.read-only` |
+| 向右选择 | `prg:editor.select-right` | 普通 | — |
+| 向右增选 | `prg:editor.extend-right` | 普通 | — |
+| 向右移动 | `prg:editor.move-right` | 事务 | `(prg:selection.alignable > 0) && !prg:document.read-only` |
+| 向右跳移 | `prg:editor.jump-right` | 事务 | `(prg:selection.alignable > 0) && !prg:document.read-only` |
+| 向右创建文本节点并连接 | `prg:editor.create-right` | 事务 | `(prg:selection.connectable == 1) && !prg:document.read-only` |
+| 选中准星处节点 | `prg:editor.crosshair` | 普通 | — |
+| 增选或取消准星处节点 | `prg:editor.crosshair-add` | 普通 | — |
+| 在视图中心创建文本节点 | `prg:editor.insert-center` | 事务 | `!prg:document.read-only` |
+| 在鼠标位置创建文本节点 | `prg:editor.insert-text` | 事务 | `!prg:document.read-only` |
+| 在鼠标位置创建连接点 | `prg:editor.insert-point` | 事务 | `!prg:document.read-only` |
+| 顺向扩选 | `prg:editor.expand-forward` | 普通 | `prg:selection.count > 0` |
+| 顺向扩选（逐边） | `prg:editor.expand-forward-edges` | 普通 | `prg:selection.count > 0` |
+| 逆向扩选 | `prg:editor.expand-reverse` | 普通 | `prg:selection.count > 0` |
+| 逆向扩选（逐边） | `prg:editor.expand-reverse-edges` | 普通 | `prg:selection.count > 0` |
+| 顺向增选 | `prg:editor.expand-forward-add` | 普通 | `prg:selection.count > 0` |
+| 顺向增选（逐边） | `prg:editor.expand-forward-add-edges` | 普通 | `prg:selection.count > 0` |
+| 逆向增选 | `prg:editor.expand-reverse-add` | 普通 | `prg:selection.count > 0` |
+| 逆向增选（逐边） | `prg:editor.expand-reverse-add-edges` | 普通 | `prg:selection.count > 0` |
+| 选择视口内全部连线 | `prg:editor.select-edges` | 普通 | — |
+| 编辑详情 | `prg:graph.details` | 事务 | `(prg:selection.count == 1 && hasCapability('prg:styleable')) && !prg:document.read-only` |
+| 设置颜色 | `prg:graph.node.set-color` | 事务 | `(hasCapability('prg:styleable')) && !prg:document.read-only` |
+| 反转方向 | `prg:graph.edge.reverse` | 事务 | `(prg:selection.edges > 0) && !prg:document.read-only` |
+| 更改连线路径 | `prg:graph.edge.set-route` | 事务 | `(prg:selection.edges > 0) && !prg:document.read-only` |
+| 修改属性 | `prg:graph.property` | 事务 | `(prg:selection.count > 0) && !prg:document.read-only` |
+| 复制 | `prg:editor.copy` | 普通 | — |
+| 粘贴 | `prg:editor.paste` | 普通 | — |
+| 原位粘贴 | `prg:editor.paste-original` | 普通 | — |
+
+## 树与分组
+
+| 操作 | 命令 ID | 执行 | 声明条件 |
+| --- | --- | --- | --- |
+| 创建子节点 | `prg:tree.branch` | 事务 | `(prg:input.focus && prg:selection.count == 1 && hasCapability('prg:width-mode')) && !prg:document.read-only` |
+| 向上创建分支 | `prg:tree.direction-up` | 普通 | `prg:selection.connectable > 0` |
+| 子树向上排列 | `prg:tree.layout-up` | 事务 | `(prg:selection.connectable > 0) && !prg:document.read-only` |
+| 向下创建分支 | `prg:tree.direction-down` | 普通 | `prg:selection.connectable > 0` |
+| 子树向下排列 | `prg:tree.layout-down` | 事务 | `(prg:selection.connectable > 0) && !prg:document.read-only` |
+| 向左创建分支 | `prg:tree.direction-left` | 普通 | `prg:selection.connectable > 0` |
+| 子树向左排列 | `prg:tree.layout-left` | 事务 | `(prg:selection.connectable > 0) && !prg:document.read-only` |
+| 向右创建分支 | `prg:tree.direction-right` | 普通 | `prg:selection.connectable > 0` |
+| 子树向右排列 | `prg:tree.layout-right` | 事务 | `(prg:selection.connectable > 0) && !prg:document.read-only` |
+| 创建并编辑子节点 | `prg:tree.child` | 事务 | `(prg:selection.connectable == 1) && !prg:document.read-only` |
+| 创建并编辑同级节点 | `prg:tree.sibling` | 事务 | `(prg:selection.connectable == 1) && !prg:document.read-only` |
+| 从树根自动排列 | `prg:tree.layout` | 事务 | `(prg:selection.connectable > 0) && !prg:document.read-only` |
+| 将节点接入经过它的连线 | `prg:tree.graft` | 事务 | `(prg:selection.connectable == 1) && !prg:document.read-only` |
+| 摘除节点并重连前后节点 | `prg:tree.detach` | 事务 | `(prg:selection.connectable == 1) && !prg:document.read-only` |
+| 水平翻转子树 | `prg:tree.flip-x` | 事务 | `(prg:selection.connectable > 0) && !prg:document.read-only` |
+| 垂直翻转子树 | `prg:tree.flip-y` | 事务 | `(prg:selection.connectable > 0) && !prg:document.read-only` |
+| 以选中节点为根排列子树 | `prg:tree.layout-root` | 事务 | `(prg:selection.connectable > 0) && !prg:document.read-only` |
+| 锁定或解锁分组 | `prg:section.toggle-lock` | 事务 | `(prg:selection.type == 'prg:section') && !prg:document.read-only` |
+| 分组框边框样式 · 实线 | `prg:section.border.solid` | 事务 | `(hasCapability('prg:container')) && !prg:document.read-only` |
+| 分组框边框样式 · 虚线 | `prg:section.border.dashed` | 事务 | `(hasCapability('prg:container')) && !prg:document.read-only` |
+| 分组框边框样式 · 无边框 | `prg:section.border.none` | 事务 | `(hasCapability('prg:container')) && !prg:document.read-only` |
+| 展开或折叠分组 | `prg:section.collapse` | 事务 | `(hasCapability('prg:collapsible')) && !prg:document.read-only` |
+| 选区分组 | `prg:section.group` | 事务 | `(hasCapability('prg:containable') && prg:selection.edges == 0) && !prg:document.read-only` |
+| 取消分组 | `prg:section.ungroup` | 事务 | `(hasCapability('prg:container')) && !prg:document.read-only` |
+
+## 排布与批量连接
+
+| 操作 | 命令 ID | 执行 | 声明条件 |
+| --- | --- | --- | --- |
+| 水平等间距分布 | `prg:layout.space-horizontal` | 事务 | `(prg:selection.alignable >= 2) && !prg:document.read-only` |
+| 垂直等间距分布 | `prg:layout.space-vertical` | 事务 | `(prg:selection.alignable >= 2) && !prg:document.read-only` |
+| 从左到右紧密排列 | `prg:layout.pack-horizontal` | 事务 | `(prg:selection.alignable >= 2) && !prg:document.read-only` |
+| 从上到下紧密排列 | `prg:layout.pack-vertical` | 事务 | `(prg:selection.alignable >= 2) && !prg:document.read-only` |
+| 方阵排列 | `prg:layout.square` | 事务 | `(prg:selection.alignable >= 2) && !prg:document.read-only` |
+| 紧密方阵排列 | `prg:layout.square-tight` | 事务 | `(prg:selection.alignable >= 2) && !prg:document.read-only` |
+| 递归紧密排列分组 | `prg:layout.square-deep` | 事务 | `(prg:selection.alignable > 0) && !prg:document.read-only` |
+| 交换两个节点的位置 | `prg:layout.swap` | 事务 | `(prg:selection.alignable == 2) && !prg:document.read-only` |
+| 所有节点坐标取整 | `prg:layout.round` | 事务 | `!prg:document.read-only` |
+| 全连接选中节点 | `prg:connect.all` | 事务 | `(prg:selection.connectable >= 2) && !prg:document.read-only` |
+| 从左到右串联 | `prg:connect.right` | 事务 | `(prg:selection.connectable >= 2) && !prg:document.read-only` |
+| 从上到下串联 | `prg:connect.down` | 事务 | `(prg:selection.connectable >= 2) && !prg:document.read-only` |
+| 创建多目标无向边 | `prg:connect.undirected` | 事务 | `(prg:selection.connectable >= 2) && !prg:document.read-only` |
+| 底对齐 | `prg:layout.align-bottom` | 事务 | `(prg:selection.alignable >= 2) && !prg:document.read-only` |
+| 顶对齐 | `prg:layout.align-top` | 事务 | `(prg:selection.alignable >= 2) && !prg:document.read-only` |
+| 左对齐 | `prg:layout.align-left` | 事务 | `(prg:selection.alignable >= 2) && !prg:document.read-only` |
+| 右对齐 | `prg:layout.align-right` | 事务 | `(prg:selection.alignable >= 2) && !prg:document.read-only` |
+| 水平居中对齐 | `prg:layout.align-horizontal` | 事务 | `(prg:selection.alignable >= 2) && !prg:document.read-only` |
+| 垂直居中对齐 | `prg:layout.align-vertical` | 事务 | `(prg:selection.alignable >= 2) && !prg:document.read-only` |
+
+## 文字与颜色
+
+| 操作 | 命令 ID | 执行 | 声明条件 |
+| --- | --- | --- | --- |
+| 统一为最小宽度 | `prg:text.width-min` | 事务 | `(prg:selection.width-mode >= 2) && !prg:document.read-only` |
+| 统一为平均宽度 | `prg:text.width-average` | 事务 | `(prg:selection.width-mode >= 2) && !prg:document.read-only` |
+| 统一为最大宽度 | `prg:text.width-max` | 事务 | `(prg:selection.width-mode >= 2) && !prg:document.read-only` |
+| 文本节点转分组 | `prg:text.to-section` | 事务 | `(prg:selection.width-mode > 0 && !hasCapability('prg:container')) && !prg:document.read-only` |
+| 交换文字和详情 | `prg:text.swap-details` | 事务 | `(prg:selection.width-mode > 0) && !prg:document.read-only` |
+| 削头：拆出首字符 | `prg:text.remove-first` | 事务 | `(prg:selection.width-mode > 0) && !prg:document.read-only` |
+| 剃尾：拆出尾字符 | `prg:text.remove-last` | 事务 | `(prg:selection.width-mode > 0) && !prg:document.read-only` |
+| 合并文本节点 | `prg:text.merge` | 事务 | `(prg:selection.width-mode >= 2) && !prg:document.read-only` |
+| 拆分文本节点 | `prg:text.split` | 事务 | `(prg:selection.width-mode > 0) && !prg:document.read-only` |
+| 设置字体 | `prg:text.font-family` | 事务 | `(prg:selection.width-mode > 0) && !prg:document.read-only` |
+| 设置字重 | `prg:text.font-weight` | 事务 | `(prg:selection.width-mode > 0) && !prg:document.read-only` |
+| 设为红色 | `prg:color.red` | 事务 | `(hasCapability('prg:styleable')) && !prg:document.read-only` |
+| 重置颜色 | `prg:color.reset` | 事务 | `(hasCapability('prg:styleable')) && !prg:document.read-only` |
+| 设为透明色 | `prg:color.transparent` | 事务 | `(hasCapability('prg:styleable')) && !prg:document.read-only` |
+| 提高亮度 | `prg:color.brighter` | 事务 | `(hasCapability('prg:styleable')) && !prg:document.read-only` |
+| 降低亮度 | `prg:color.darker` | 事务 | `(hasCapability('prg:styleable')) && !prg:document.read-only` |
+| 色相增加 30° | `prg:color.hue-up` | 事务 | `(hasCapability('prg:styleable')) && !prg:document.read-only` |
+| 色相减少 30° | `prg:color.hue-down` | 事务 | `(hasCapability('prg:styleable')) && !prg:document.read-only` |
+| 色相增加 90° | `prg:color.hue-major-up` | 事务 | `(hasCapability('prg:styleable')) && !prg:document.read-only` |
+| 色相减少 90° | `prg:color.hue-major-down` | 事务 | `(hasCapability('prg:styleable')) && !prg:document.read-only` |
+| 放大字体 | `prg:text.font-larger` | 事务 | `(prg:selection.width-mode > 0) && !prg:document.read-only` |
+| 缩小字体 | `prg:text.font-smaller` | 事务 | `(prg:selection.width-mode > 0) && !prg:document.read-only` |
+| 文本节点边框样式 · 实线 | `prg:text.border.solid` | 事务 | `(hasCapability('prg:width-mode')) && !prg:document.read-only` |
+| 文本节点边框样式 · 虚线 | `prg:text.border.dashed` | 事务 | `(hasCapability('prg:width-mode')) && !prg:document.read-only` |
+| 文本节点边框样式 · 无边框 | `prg:text.border.none` | 事务 | `(hasCapability('prg:width-mode')) && !prg:document.read-only` |
+| 切换自动宽度 | `prg:text.toggle-width` | 事务 | `(prg:selection.width-mode > 0) && !prg:document.read-only` |
+
+## 连线与端点
+
+| 操作 | 命令 ID | 执行 | 声明条件 |
+| --- | --- | --- | --- |
+| 普通连线转圆弧 | `prg:edge.to-arc` | 事务 | `(prg:selection.adjustable-edges > 0) && !prg:document.read-only` |
+| 普通连线转无向边 | `prg:edge.to-undirected` | 事务 | `(prg:selection.adjustable-edges > 0) && !prg:document.read-only` |
+| 无向边转普通连线 | `prg:edge.to-line` | 事务 | `(prg:selection.type == 'prg:edge.multi-target') && !prg:document.read-only` |
+| 线条类型 · 实线 | `prg:edge.line.solid` | 事务 | `(hasCapability('prg:line-style')) && !prg:document.read-only` |
+| 线条类型 · 虚线 | `prg:edge.line.dashed` | 事务 | `(hasCapability('prg:line-style')) && !prg:document.read-only` |
+| 线条类型 · 双实线 | `prg:edge.line.double` | 事务 | `(hasCapability('prg:line-style')) && !prg:document.read-only` |
+| 箭头类型 · 默认箭头 | `prg:edge.arrow.default` | 事务 | `(hasCapability('prg:line-style')) && !prg:document.read-only` |
+| 箭头类型 · 空心三角 | `prg:edge.arrow.hollow-triangle` | 事务 | `(hasCapability('prg:line-style')) && !prg:document.read-only` |
+| 箭头类型 · 实心三角 | `prg:edge.arrow.filled-triangle` | 事务 | `(hasCapability('prg:line-style')) && !prg:document.read-only` |
+| 箭头类型 · 空心菱形 | `prg:edge.arrow.hollow-diamond` | 事务 | `(hasCapability('prg:line-style')) && !prg:document.read-only` |
+| 箭头类型 · 实心菱形 | `prg:edge.arrow.filled-diamond` | 事务 | `(hasCapability('prg:line-style')) && !prg:document.read-only` |
+| 起点向上 | `prg:edge.source-up` | 事务 | `(prg:selection.adjustable-edges > 0) && !prg:document.read-only` |
+| 终点向上 | `prg:edge.target-up` | 事务 | `(prg:selection.adjustable-edges > 0) && !prg:document.read-only` |
+| 连线向上 | `prg:edge.endpoint-up` | 事务 | `(prg:selection.adjustable-edges > 0) && !prg:document.read-only` |
+| 起点向左 | `prg:edge.source-left` | 事务 | `(prg:selection.adjustable-edges > 0) && !prg:document.read-only` |
+| 终点向左 | `prg:edge.target-left` | 事务 | `(prg:selection.adjustable-edges > 0) && !prg:document.read-only` |
+| 连线向左 | `prg:edge.endpoint-left` | 事务 | `(prg:selection.adjustable-edges > 0) && !prg:document.read-only` |
+| 起点自动定位 | `prg:edge.source-auto` | 事务 | `(prg:selection.adjustable-edges > 0) && !prg:document.read-only` |
+| 终点自动定位 | `prg:edge.target-auto` | 事务 | `(prg:selection.adjustable-edges > 0) && !prg:document.read-only` |
+| 连线自动定位 | `prg:edge.endpoint-auto` | 事务 | `(prg:selection.adjustable-edges > 0) && !prg:document.read-only` |
+| 起点向右 | `prg:edge.source-right` | 事务 | `(prg:selection.adjustable-edges > 0) && !prg:document.read-only` |
+| 终点向右 | `prg:edge.target-right` | 事务 | `(prg:selection.adjustable-edges > 0) && !prg:document.read-only` |
+| 连线向右 | `prg:edge.endpoint-right` | 事务 | `(prg:selection.adjustable-edges > 0) && !prg:document.read-only` |
+| 起点向下 | `prg:edge.source-down` | 事务 | `(prg:selection.adjustable-edges > 0) && !prg:document.read-only` |
+| 终点向下 | `prg:edge.target-down` | 事务 | `(prg:selection.adjustable-edges > 0) && !prg:document.read-only` |
+| 连线向下 | `prg:edge.endpoint-down` | 事务 | `(prg:selection.adjustable-edges > 0) && !prg:document.read-only` |
+
+## 测试数据
+
+| 操作 | 命令 ID | 执行 | 声明条件 |
+| --- | --- | --- | --- |
+| 测试：创建 100 个节点 | `prg:test.create-100-nodes` | 事务 | `(prg:editor.focus) && !prg:document.read-only` |
+| 测试：创建 1000 个节点 | `prg:test.create-1000-nodes` | 事务 | `(prg:editor.focus) && !prg:document.read-only` |
+| 测试：创建 10000 个节点 | `prg:test.create-10000-nodes` | 事务 | `(prg:editor.focus) && !prg:document.read-only` |
+| 测试：创建 1000 个节点和 2000 条连线 | `prg:test.create-dense-graph` | 事务 | `(prg:editor.focus) && !prg:document.read-only` |

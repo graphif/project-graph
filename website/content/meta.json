@@ -1,3 +1,10 @@
 {
-  "pages": ["..."]
+  "title": "Project Graph 文档",
+  "description": "原生桌面应用的使用、实现与扩展接口",
+  "pages": [
+    "index",
+    "guide",
+    "development",
+    "extensions"
+  ]
 }

@@ -1,0 +1,69 @@
+---
+title: 最小扩展包与清单
+description: 创建一个能生成审阅卡片并执行树布局的独立目录。
+---
+
+## 准备两个文件
+
+新建 `review` 目录，在根部放置 `manifest.json` 和 `layout.wasm.hex`。清单使用 UTF-8。以下示例将创建命令挂到「图形」菜单，并注册一个有选区时可用的布局命令。
+
+```json
+{
+  "id": "review",
+  "name": "审阅卡片",
+  "version": "1.0.0",
+  "engine": "^1.0.0",
+  "entry": "layout.wasm.hex",
+  "permissions": ["graph.layout"],
+  "contributes": {
+    "objectTypes": [{
+      "id": "review:card", "parent": "prg:node.text", "version": 1,
+      "renderer": "review:card", "schema": {"done": "boolean"},
+      "defaults": {"text": "待审阅", "done": false}
+    }],
+    "renderers": [{
+      "id": "review:card", "fill": "#e2f1ed", "stroke": "#247057",
+      "textKey": "text", "radius": 12
+    }],
+    "creationPresets": [{
+      "id": "review:create.card", "type": "review:card",
+      "title": "创建审阅卡片", "edit": true
+    }],
+    "commands": [{
+      "id": "review:arrange", "title": "排列审阅卡片",
+      "export": "layout", "when": "prg:selection.count > 0"
+    }],
+    "menuEntries": [{"id": "review:new", "command": "review:create.card"}],
+    "menus": [{
+      "id": "review:mount", "menu": "prg:menu.graph",
+      "entry": "review:new", "after": "prg:workbench.create"
+    }]
+  }
+}
+```
+
+把下面一行保存为 `layout.wasm.hex`，也可以直接复制仓库的 `sdk/mindmap/layout.wasm.hex`。该模块返回固定的树布局策略，坐标由宿主计算。
+
+```text
+0061736d0100000001070160027f7f017e030201000503010001071302066d656d6f72790200066c61796f757400000a06010400423f0b0b45010041000b3f7b2274797065223a227072673a6c61796f75742e74726565222c2276657273696f6e223a312c227061796c6f6164223a7b2273706163696e67223a38307d7d
+```
+
+在「管理扩展 → 从目录加载扩展」选中 review。执行「创建审阅卡片」，输入标题并按回车。选中新卡片执行「排列审阅卡片」。在仅有一张卡片的工程里，左上角应移到世界原点。
+
+## 清单字段
+
+| 字段 | 宿主规则 |
+| --- | --- |
+| id | 命名空间。保留 `prg` 和 `user`，同 ID 扩展只能启用一次 |
+| name | 扩展管理中的显示名 |
+| version | 非空字符串，表示包版本。对象类型版本单独使用正整数 |
+| engine | 当前实现按字符串精确比较 `^1.0.0`，写成 `1.0.0` 会失败 |
+| entry | 包内有效相对路径。宿主在加载时读取文件，即使只声明对象也需提供模块 |
+| permissions | 当前仅接受 `graph.layout`。声明 commands 时必须包含此项 |
+| contributes | 各类贡献数组。类型定义见 `sdk/manifest.go`。字段拼写错误可能在 JSON 解码时被忽略，应核对实际注册结果 |
+
+## 稳定标识符
+
+注册 ID 用 `所有者:名称.子项`，例如 `review:create.card`。点分段非空，段首可用小写英文字母、数字、下划线，后续还允许短横线。注册表检查 owner 和唯一性。类型与渲染器在不同表中可复用 ID。一个非关系预设会自动注册同名命令，避免再在 commands 中占用该 ID。
+
+包路径使用正斜杠。`.hex` 后缀触发十六进制解码，允许首尾空白，内部保持连续。二进制文件可直接写 `layout.wasm` 并同步修改 entry。加载阶段检查解码后至少 8 字节、开头为 `00 61 73 6d`、总长不超过 8 MiB。完整实例化推迟到第一次执行。

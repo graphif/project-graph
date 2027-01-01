@@ -1,0 +1,11 @@
+{
+  "title": "用户手册",
+  "description": "从第一张图到远程工程与分享",
+  "root": true,
+  "pages": [
+    "index",
+    "editing",
+    "files",
+    "reference"
+  ]
+}
